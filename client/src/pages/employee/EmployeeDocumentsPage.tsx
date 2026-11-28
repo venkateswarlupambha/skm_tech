@@ -1,0 +1,128 @@
+import React, { useEffect, useState } from 'react';
+import { Upload, Download } from 'lucide-react';
+import { apiFetch, formatDateTime } from '../../api/client';
+import { AlertBanner, EmptyState, LoadingSpinner, Modal, PageHeader, StatusBadge } from '../../components/UI';
+
+export function EmployeeDocumentsPage() {
+  const [docs, setDocs] = useState<Array<Record<string, unknown>>>([]);
+  const [categories, setCategories] = useState<Array<{ id: number; name: string }>>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [files, setFiles] = useState<FileList | null>(null);
+  const [form, setForm] = useState({ title: '', categoryId: '', notes: '', expiryDate: '' });
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const [dRes, cRes] = await Promise.all([
+        apiFetch<{ documents: Array<Record<string, unknown>> }>('/api/documents/me'),
+        apiFetch<{ categories: Array<{ id: number; name: string }> }>('/api/documents/categories'),
+      ]);
+      setDocs(dRes.documents);
+      setCategories(cRes.categories);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load documents');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  const handleUpload = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!files || files.length === 0) return;
+    try {
+      const fd = new FormData();
+      Array.from(files).forEach((f) => fd.append('files', f));
+      if (form.title) fd.append('title', form.title);
+      if (form.categoryId) fd.append('categoryId', form.categoryId);
+      if (form.expiryDate) fd.append('expiryDate', form.expiryDate);
+      fd.append('notes', form.notes);
+
+      await apiFetch('/api/documents/me/upload', { method: 'POST', body: fd });
+      setUploadOpen(false);
+      setFiles(null);
+      setForm({ title: '', categoryId: '', notes: '', expiryDate: '' });
+      setSuccess('Supporting document submitted privately for Admin verification.');
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Upload failed');
+    }
+  };
+
+  return (
+    <div>
+      <PageHeader
+        title="My Documents"
+        subtitle="Upload private supporting documents for verification and access company policies"
+        actions={
+          <button type="button" onClick={() => setUploadOpen(true)} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-semibold">
+            <Upload className="w-4 h-4" /> Submit Supporting Document
+          </button>
+        }
+      />
+      <AlertBanner type="error" message={error} onDismiss={() => setError(null)} />
+      <AlertBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
+
+      {loading ? <LoadingSpinner /> : docs.length === 0 ? <EmptyState title="No documents available" /> : (
+        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase">
+                <tr>
+                  <th className="px-4 py-3">Document</th>
+                  <th className="px-4 py-3">Category / Scope</th>
+                  <th className="px-4 py-3">Verification Status</th>
+                  <th className="px-4 py-3">Verified Date</th>
+                  <th className="px-4 py-3 text-right">Download</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {docs.map((d) => (
+                  <tr key={String(d.id)}>
+                    <td className="px-4 py-3">
+                      <div className="font-semibold text-slate-900">{String(d.title)}</div>
+                      <div className="text-slate-500">{String(d.original_filename)}</div>
+                    </td>
+                    <td className="px-4 py-3 capitalize">{String(d.category_name || d.scope)}</td>
+                    <td className="px-4 py-3"><StatusBadge status={String(d.verification_status)} /></td>
+                    <td className="px-4 py-3">{d.verified_at ? formatDateTime(String(d.verified_at)) : '—'}</td>
+                    <td className="px-4 py-3 text-right">
+                      <a href={`/api/documents/${d.id}/download`} className="inline-flex items-center gap-1 text-blue-600 font-medium hover:underline">
+                        <Download className="w-3.5 h-3.5" /> Download
+                      </a>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      <Modal open={uploadOpen} onClose={() => setUploadOpen(false)} title="Submit Supporting Document">
+        <form onSubmit={handleUpload} className="space-y-3">
+          <p className="text-xs text-slate-500">Submitted documents are private and visible only to you and authorised Administrators until verified.</p>
+          <input required placeholder="Document Title *" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+          <select value={form.categoryId} onChange={(e) => setForm({ ...form, categoryId: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white">
+            <option value="">Select Category</option>
+            {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+          <input type="date" value={form.expiryDate} onChange={(e) => setForm({ ...form, expiryDate: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+          <textarea rows={2} placeholder="Notes" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+          <input type="file" multiple required onChange={(e) => setFiles(e.target.files)} className="w-full text-xs" />
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setUploadOpen(false)} className="px-4 py-2 rounded-lg border border-slate-300 text-sm">Cancel</button>
+            <button type="submit" className="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-semibold">Submit</button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}

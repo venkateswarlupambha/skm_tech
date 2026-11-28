@@ -1,0 +1,86 @@
+import express from 'express';
+import cookieParser from 'cookie-parser';
+import cors from 'cors';
+import helmet from 'helmet';
+import path from 'node:path';
+import fs from 'node:fs';
+import { DB } from './db/database.js';
+import { AppConfig } from './config/env.js';
+import { authenticateSession, csrfOriginCheck } from './middleware/auth.js';
+import { errorHandler } from './middleware/errorHandler.js';
+import { createAuthRoutes } from './routes/authRoutes.js';
+import { createDashboardRoutes } from './routes/dashboardRoutes.js';
+import { createEmployeeRoutes } from './routes/employeeRoutes.js';
+import { createLoginActivityRoutes } from './routes/loginActivityRoutes.js';
+import { createAttendanceRoutes } from './routes/attendanceRoutes.js';
+import { createShiftRoutes } from './routes/shiftRoutes.js';
+import { createTimesheetRoutes } from './routes/timesheetRoutes.js';
+import { createLeaveRoutes } from './routes/leaveRoutes.js';
+import { createTaskRoutes } from './routes/taskRoutes.js';
+import { createDocumentRoutes } from './routes/documentRoutes.js';
+import { createPayslipRoutes } from './routes/payslipRoutes.js';
+import { createCommunicationRoutes } from './routes/communicationRoutes.js';
+import { createReportRoutes } from './routes/reportRoutes.js';
+import { createAdminRoutes } from './routes/adminRoutes.js';
+
+export function createApp(db: DB, config: AppConfig) {
+  const app = express();
+
+  app.disable('x-powered-by');
+  app.use(
+    helmet({
+      contentSecurityPolicy: false,
+      crossOriginEmbedderPolicy: false,
+    })
+  );
+  app.use(
+    cors({
+      origin: config.appOrigin,
+      credentials: true,
+    })
+  );
+  app.use(cookieParser());
+  app.use(express.json({ limit: '5mb' }));
+  app.use(express.urlencoded({ extended: true }));
+  app.use(csrfOriginCheck(config.appOrigin));
+  app.use(authenticateSession(db, config));
+
+  app.get('/api/health', (_req, res) => {
+    res.json({ status: 'ok', time: new Date().toISOString() });
+  });
+
+  app.use('/api/auth', createAuthRoutes(db, config));
+  app.use('/api/dashboard', createDashboardRoutes(db));
+  app.use('/api/employees', createEmployeeRoutes(db, config));
+  app.use('/api/login-activity', createLoginActivityRoutes(db));
+  app.use('/api/attendance', createAttendanceRoutes(db));
+  app.use('/api/shifts', createShiftRoutes(db));
+  app.use('/api/timesheets', createTimesheetRoutes(db, config));
+  app.use('/api/leave', createLeaveRoutes(db));
+  app.use('/api/tasks', createTaskRoutes(db, config));
+  app.use('/api/documents', createDocumentRoutes(db, config));
+  app.use('/api/payslips', createPayslipRoutes(db, config));
+  app.use('/api/comms', createCommunicationRoutes(db, config));
+  app.use('/api/reports', createReportRoutes(db));
+  app.use('/api/admin', createAdminRoutes(db, config));
+
+  // Serve built frontend in production
+  const clientDistDir = path.resolve(process.cwd(), 'dist/client');
+  if (fs.existsSync(clientDistDir)) {
+    app.use(express.static(clientDistDir));
+    app.get('*', (req, res, next) => {
+      if (req.path.startsWith('/api/')) {
+        next();
+        return;
+      }
+      res.sendFile(path.join(clientDistDir, 'index.html'));
+    });
+  }
+
+  app.use('/api/*', (_req, res) => {
+    res.status(404).json({ error: 'API endpoint not found' });
+  });
+
+  app.use(errorHandler);
+  return app;
+}
