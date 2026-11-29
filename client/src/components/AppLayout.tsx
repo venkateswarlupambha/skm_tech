@@ -52,6 +52,8 @@ export function AppLayout({
   const [pwError, setPwError] = useState<string | null>(null);
   const [pwSuccess, setPwSuccess] = useState<string | null>(null);
   const [globalSearch, setGlobalSearch] = useState('');
+  const [searchResults, setSearchResults] = useState<Array<{ type: string; id: number; title: string; subtitle: string; url: string }>>([]);
+  const [searchOpen, setSearchOpen] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -100,10 +102,29 @@ export function AppLayout({
     e.preventDefault();
     const q = globalSearch.trim();
     if (!q) return;
+    if (searchResults[0]) {
+      navigate(searchResults[0].url);
+      setSearchOpen(false);
+      setGlobalSearch('');
+      return;
+    }
     const base = portal === 'admin' ? '/admin/employees' : '/employee/tasks';
     navigate(`${base}?q=${encodeURIComponent(q)}`);
-    setMobileOpen(false);
+    setSearchOpen(false);
   };
+
+  React.useEffect(() => {
+    const q = globalSearch.trim();
+    if (q.length < 2) { setSearchResults([]); return; }
+    const t = setTimeout(async () => {
+      try {
+        const res = await apiFetch<{ results: Array<{ type: string; id: number; title: string; subtitle: string; url: string }> }>(`/api/search?q=${encodeURIComponent(q)}`);
+        setSearchResults(res.results || []);
+        setSearchOpen(true);
+      } catch { setSearchResults([]); }
+    }, 250);
+    return () => clearTimeout(t);
+  }, [globalSearch]);
 
   const handlePasswordChange = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -245,9 +266,27 @@ export function AppLayout({
               <input
                 value={globalSearch}
                 onChange={(e) => setGlobalSearch(e.target.value)}
-                placeholder={portal === 'admin' ? 'Search employees...' : 'Search...'}
+                onFocus={() => searchResults.length > 0 && setSearchOpen(true)}
+                onBlur={() => setTimeout(() => setSearchOpen(false), 150)}
+                placeholder="Search employees, docs, tasks..."
                 className="w-56 lg:w-72 pl-8 pr-3 py-1.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
+              {searchOpen && searchResults.length > 0 && (
+                <div className="absolute top-full mt-1 left-0 right-0 bg-white border border-slate-200 rounded-xl shadow-lg z-50 overflow-hidden">
+                  {searchResults.map((r) => (
+                    <button
+                      key={`${r.type}-${r.id}-${r.url}`}
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => { navigate(r.url); setSearchOpen(false); setGlobalSearch(''); }}
+                      className="w-full text-left px-3 py-2 hover:bg-slate-50 border-b last:border-b-0 border-slate-100 cursor-pointer"
+                    >
+                      <div className="text-xs font-semibold text-slate-900 truncate">{r.title}</div>
+                      <div className="text-[11px] text-slate-500 truncate">{r.type} • {r.subtitle}</div>
+                    </button>
+                  ))}
+                </div>
+              )}
             </form>
             <button
               type="button"
