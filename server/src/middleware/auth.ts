@@ -39,7 +39,7 @@ export function hasPermission(user: AuthUser, resource: string, action: string):
 }
 
 export function authenticateSession(db: DB, config: AppConfig) {
-  return (req: Request, res: Response, next: NextFunction): void => {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const rawToken = req.cookies?.[SESSION_COOKIE_NAME];
     if (!rawToken || typeof rawToken !== 'string') {
       next();
@@ -47,8 +47,8 @@ export function authenticateSession(db: DB, config: AppConfig) {
     }
 
     const tokenHash = hashToken(rawToken);
-    const session = db
-      .prepare(
+    const session = await db
+        .prepare(
         `SELECT s.*, u.username, u.email, u.status AS user_status, u.role_id,
                 r.name AS role_name, r.display_name AS role_display_name,
                 e.id AS employee_id, e.employee_code, e.full_name, e.department_id,
@@ -97,17 +97,17 @@ export function authenticateSession(db: DB, config: AppConfig) {
     const isExpired = now > session.expires_at || now > idleCutoff;
 
     if (isExpired) {
-      db.prepare(
+      await db.prepare(
         `UPDATE sessions SET terminated_at = ?, termination_reason = 'session_expired' WHERE id = ?`
       ).run(now, session.id);
 
       const duration = diffSeconds(session.created_at, now);
       if (session.login_event_id) {
-        db.prepare(
+        await db.prepare(
           `UPDATE login_events SET logout_at = ?, duration_seconds = ? WHERE id = ?`
         ).run(now, duration, session.login_event_id);
       }
-      db.prepare(
+      await db.prepare(
         `INSERT INTO login_events (
           user_id, employee_id, identifier_attempted, event_type, auth_method,
           ip_address, user_agent, device_info, session_id, login_at, logout_at, duration_seconds, created_at
@@ -135,7 +135,7 @@ export function authenticateSession(db: DB, config: AppConfig) {
       session.user_status !== 'active' ||
       (session.employment_status && session.employment_status !== 'active')
     ) {
-      db.prepare(
+      await db.prepare(
         `UPDATE sessions SET terminated_at = ?, termination_reason = 'admin_terminated' WHERE id = ?`
       ).run(now, session.id);
       res.clearCookie(SESSION_COOKIE_NAME);
@@ -144,10 +144,10 @@ export function authenticateSession(db: DB, config: AppConfig) {
     }
 
     // Update last activity timestamp
-    db.prepare(`UPDATE sessions SET last_activity_at = ? WHERE id = ?`).run(now, session.id);
+    await db.prepare(`UPDATE sessions SET last_activity_at = ? WHERE id = ?`).run(now, session.id);
 
-    const permRows = db
-      .prepare(
+    const permRows = await db
+        .prepare(
         `SELECT p.resource, p.action
          FROM role_permissions rp
          JOIN permissions p ON p.id = rp.permission_id
@@ -221,7 +221,7 @@ export function requireSuperAdmin(req: Request, res: Response, next: NextFunctio
 }
 
 export function requirePermission(resource: string, action: string) {
-  return (req: Request, res: Response, next: NextFunction): void => {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     if (!req.auth) {
       res.status(401).json({ error: 'Authentication required' });
       return;
@@ -238,13 +238,13 @@ export function requirePermission(resource: string, action: string) {
  * Returns employee IDs accessible by a Manager (direct reports or same department).
  * Admins & Super Admins have access to all employees (returns null meaning unrestricted).
  */
-export function getManagedEmployeeScope(db: DB, auth: AuthUser): number[] | null {
+export async function getManagedEmployeeScope(db: DB, auth: AuthUser): Promise<number[] | null> {
   if (isAdminRole(auth.roleName)) {
     return null;
   }
   if (auth.roleName === 'manager') {
-    const rows = db
-      .prepare(
+    const rows = await db
+        .prepare(
         `SELECT id FROM employees
          WHERE manager_employee_id = ?
             OR (department_id IS NOT NULL AND department_id = ?)
@@ -256,11 +256,11 @@ export function getManagedEmployeeScope(db: DB, auth: AuthUser): number[] | null
   return auth.employeeId ? [auth.employeeId] : [];
 }
 
-export function canAccessEmployee(db: DB, auth: AuthUser, targetEmployeeId: number): boolean {
+export async function canAccessEmployee(db: DB, auth: AuthUser, targetEmployeeId: number): Promise<boolean> {
   if (isAdminRole(auth.roleName)) return true;
   if (auth.employeeId === targetEmployeeId) return true;
   if (auth.roleName === 'manager') {
-    const scope = getManagedEmployeeScope(db, auth);
+    const scope = await getManagedEmployeeScope(db, auth);
     return scope ? scope.includes(targetEmployeeId) : false;
   }
   return false;
@@ -272,7 +272,7 @@ export function canAccessEmployee(db: DB, auth: AuthUser, targetEmployeeId: numb
 export function createRateLimiter(maxRequests: number, windowMs: number) {
   const hits = new Map<string, number[]>();
 
-  return (req: Request, res: Response, next: NextFunction): void => {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const key = req.ip || 'unknown';
     const now = Date.now();
     const cutoff = now - windowMs;
@@ -293,7 +293,8 @@ export function createRateLimiter(maxRequests: number, windowMs: number) {
  * CSRF protection via Origin/Referer validation for state-changing cookie requests.
  */
 export function csrfOriginCheck(allowedOrigin: string) {
-  return (req: Request, res: Response, next: NextFunction): void => {
+  const allowed = new Set([allowedOrigin, 'http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:5174', 'http://127.0.0.1:5174']);
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const method = req.method.toUpperCase();
     if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {
       next();
@@ -302,7 +303,7 @@ export function csrfOriginCheck(allowedOrigin: string) {
     const origin = req.headers.origin;
     if (origin) {
       const hostOrigin = `${req.protocol}://${req.get('host')}`;
-      if (origin !== allowedOrigin && origin !== hostOrigin) {
+      if (!allowed.has(origin) && origin !== hostOrigin) {
         res.status(403).json({ error: 'Cross-site request blocked' });
         return;
       }
