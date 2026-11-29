@@ -13,6 +13,7 @@ export function EmployeeLeavePage() {
 
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ leaveTypeId: '', startDate: '', endDate: '', reason: '' });
+  const [search, setSearch] = useState('');
 
   const load = async () => {
     setLoading(true);
@@ -73,6 +74,7 @@ export function EmployeeLeavePage() {
       />
       <AlertBanner type="error" message={error} onDismiss={() => setError(null)} />
       <AlertBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
+      <div className="mb-4"><input value={search} onChange={(e)=>setSearch(e.target.value)} placeholder="Search..." className="px-3 py-2 border border-slate-300 rounded-lg text-sm w-full sm:w-72" /></div>
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
         {balances.map((b) => (
@@ -86,7 +88,7 @@ export function EmployeeLeavePage() {
             <h3 className="text-sm font-semibold text-slate-900 mb-3">My Leave Requests</h3>
             {requests.length === 0 ? <EmptyState title="No leave requests yet" /> : (
               <div className="divide-y divide-slate-100 text-xs">
-                {requests.map((r) => (
+                {requests.filter((r)=>{const q=search.toLowerCase().trim(); return !q||[r.leave_type_name,r.start_date,r.end_date,r.status,r.reason].some(v=>String(v??"").toLowerCase().includes(q));}).map((r) => (
                   <div key={String(r.id)} className="py-2.5 flex justify-between items-center">
                     <div>
                       <div className="font-semibold text-slate-900">{String(r.leave_type_name)} ({String(r.total_days)}d)</div>
@@ -103,7 +105,7 @@ export function EmployeeLeavePage() {
             <h3 className="text-sm font-semibold text-slate-900 mb-3">Company & Public Holidays</h3>
             {holidays.length === 0 ? <p className="text-xs text-slate-500">No holidays listed.</p> : (
               <div className="divide-y divide-slate-100 text-xs">
-                {holidays.map((h) => (
+                {holidays.filter((h)=>{const q=search.toLowerCase().trim(); return !q||[h.name,h.holiday_date,h.holiday_type].some(v=>String(v??"").toLowerCase().includes(q));}).map((h) => (
                   <div key={String(h.id)} className="py-2 flex justify-between">
                     <span className="font-medium text-slate-800">{String(h.name)}</span>
                     <span className="font-mono text-slate-500">{String(h.holiday_date)}</span>

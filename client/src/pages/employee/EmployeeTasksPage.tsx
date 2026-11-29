@@ -6,6 +6,7 @@ import { AlertBanner, EmptyState, LoadingSpinner, Modal, PageHeader, StatusBadge
 export function EmployeeTasksPage() {
   const [tasks, setTasks] = useState<Array<Record<string, unknown>>>([]);
   const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [commentTask, setCommentTask] = useState<Record<string, unknown> | null>(null);
   const [comment, setComment] = useState('');
@@ -49,6 +50,7 @@ export function EmployeeTasksPage() {
     <div>
       <PageHeader title="My Tasks" subtitle="View assigned tasks, update progress, and upload task files" />
       <AlertBanner type="error" message={error} onDismiss={() => setError(null)} />
+      <div className="mb-4"><input value={search} onChange={(e)=>setSearch(e.target.value)} placeholder="Search tasks..." className="px-3 py-2 border border-slate-300 rounded-lg text-sm w-full sm:w-72" /></div>
       {loading ? <LoadingSpinner /> : tasks.length === 0 ? <EmptyState title="No tasks assigned to you" /> : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {tasks.map((t) => {

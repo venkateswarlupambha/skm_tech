@@ -6,6 +6,7 @@ import { AlertBanner, EmptyState, LoadingSpinner, Modal, PageHeader, StatusBadge
 export function AdminVerificationPage() {
   const [docs, setDocs] = useState<Array<Record<string, unknown>>>([]);
   const [statusFilter, setStatusFilter] = useState('all');
+  const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -67,6 +68,7 @@ export function AdminVerificationPage() {
       />
       <AlertBanner type="error" message={error} onDismiss={() => setError(null)} />
       <AlertBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
+      <div className="mb-4"><input value={search} onChange={(e)=>setSearch(e.target.value)} placeholder="Search..." className="px-3 py-2 border border-slate-300 rounded-lg text-sm w-full sm:w-72" /></div>
 
       <div className="mb-4 flex flex-wrap gap-2">
         {['all', 'submitted', 'pending_review', 'requires_info', 'verified', 'rejected', 'expired'].map((s) => (

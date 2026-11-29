@@ -11,6 +11,7 @@ export function EmployeeNotificationsPage() {
   const [notifications, setNotifications] = useState<Array<Record<string, unknown>>>([]);
   const [announcements, setAnnouncements] = useState<Array<Record<string, unknown>>>([]);
   const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   const load = async () => {
@@ -63,6 +64,7 @@ export function EmployeeNotificationsPage() {
         }
       />
       <AlertBanner type="error" message={error} onDismiss={() => setError(null)} />
+      <div className="mb-4"><input value={search} onChange={(e)=>setSearch(e.target.value)} placeholder="Search notifications..." className="px-3 py-2 border border-slate-300 rounded-lg text-sm w-full sm:w-72" /></div>
 
       {loading ? <LoadingSpinner /> : (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

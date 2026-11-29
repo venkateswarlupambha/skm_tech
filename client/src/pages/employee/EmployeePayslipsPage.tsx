@@ -8,6 +8,7 @@ export function EmployeePayslipsPage() {
   const [allowUpload, setAllowUpload] = useState(false);
   const [year, setYear] = useState('');
   const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
@@ -63,6 +64,7 @@ export function EmployeePayslipsPage() {
         }
       />
       <AlertBanner type="error" message={error} onDismiss={() => setError(null)} />
+      <div className="mb-4"><input value={search} onChange={(e)=>setSearch(e.target.value)} placeholder="Search..." className="px-3 py-2 border border-slate-300 rounded-lg text-sm w-full sm:w-72" /></div>
       <AlertBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
 
       <div className="mb-4">
@@ -83,7 +85,7 @@ export function EmployeePayslipsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {payslips.map((p) => (
+                {payslips.filter((x)=>{const q=search.toLowerCase().trim(); return !q||[x.title,x.pay_month,x.pay_year,x.delivery_status].some(v=>String(v??"").toLowerCase().includes(q));}).map((p) => (
                   <tr key={String(p.id)}>
                     <td className="px-4 py-3 font-semibold">{String(p.pay_month).padStart(2, '0')}/{String(p.pay_year)}</td>
                     <td className="px-4 py-3">{String(p.title)}</td>

@@ -14,6 +14,7 @@ export function AdminDocumentsPage() {
   const [success, setSuccess] = useState<string | null>(null);
 
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [search, setSearch] = useState('');
   const [editDoc, setEditDoc] = useState<Record<string, unknown> | null>(null);
   const [files, setFiles] = useState<FileList | null>(null);
   const [form, setForm] = useState({
@@ -104,6 +105,7 @@ export function AdminDocumentsPage() {
       />
       <AlertBanner type="error" message={error} onDismiss={() => setError(null)} />
       <AlertBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
+      <div className="mb-4"><input value={search} onChange={(e)=>setSearch(e.target.value)} placeholder="Search..." className="px-3 py-2 border border-slate-300 rounded-lg text-sm w-full sm:w-72" /></div>
 
       <div className="mb-4 flex flex-wrap gap-2">
         {['all', 'company', 'policy', 'contract', 'employee', 'supporting', 'certificate', 'other'].map((s) => (

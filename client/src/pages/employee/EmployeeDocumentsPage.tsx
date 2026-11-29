@@ -7,6 +7,7 @@ export function EmployeeDocumentsPage() {
   const [docs, setDocs] = useState<Array<Record<string, unknown>>>([]);
   const [categories, setCategories] = useState<Array<{ id: number; name: string }>>([]);
   const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
@@ -68,6 +69,7 @@ export function EmployeeDocumentsPage() {
         }
       />
       <AlertBanner type="error" message={error} onDismiss={() => setError(null)} />
+      <div className="mb-4"><input value={search} onChange={(e)=>setSearch(e.target.value)} placeholder="Search documents..." className="px-3 py-2 border border-slate-300 rounded-lg text-sm w-full sm:w-72" /></div>
       <AlertBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
 
       {loading ? <LoadingSpinner /> : docs.length === 0 ? <EmptyState title="No documents available" /> : (
