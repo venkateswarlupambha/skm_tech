@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Plus, Search, Eye } from 'lucide-react';
+import { Eye, KeyRound, Plus, Search } from 'lucide-react';
 import { apiFetch } from '../../api/client';
 import { Department, EmployeeRow } from '../../types';
 import {
@@ -25,6 +25,9 @@ export function AdminEmployeesPage() {
 
   const [searchParams, setSearchParams] = useSearchParams();
   const [showAdd, setShowAdd] = useState(searchParams.get('action') === 'add');
+  const [resetTarget, setResetTarget] = useState<EmployeeRow | null>(null);
+  const [resetForm, setResetForm] = useState({ newPassword: '', mustChangePassword: true });
+  const [resetting, setResetting] = useState(false);
   const navigate = useNavigate();
 
   // Add/Hire form state
@@ -113,6 +116,26 @@ export function AdminEmployeesPage() {
       await loadData();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create employee');
+    }
+  };
+
+  const handleResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resetTarget) return;
+    setResetting(true);
+    setError(null);
+    try {
+      await apiFetch(`/api/employees/${resetTarget.id}/reset-password`, {
+        method: 'POST',
+        body: JSON.stringify(resetForm),
+      });
+      setSuccess(`Password reset for ${resetTarget.full_name}.`);
+      setResetTarget(null);
+      setResetForm({ newPassword: '', mustChangePassword: true });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to reset password');
+    } finally {
+      setResetting(false);
     }
   };
 
@@ -231,14 +254,26 @@ export function AdminEmployeesPage() {
                       <StatusBadge status={emp.verification_status} />
                     </td>
                     <td className="px-4 py-3 text-right">
-                      <button
-                        type="button"
-                        onClick={() => navigate(`/admin/employees/${emp.id}`)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-700 text-xs font-medium"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                        Open
-                      </button>
+                      <div className="inline-flex items-center gap-2">
+                        {emp.user_id && (
+                          <button
+                            type="button"
+                            onClick={() => { setResetTarget(emp); setResetForm({ newPassword: '', mustChangePassword: true }); }}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-700 text-xs font-medium cursor-pointer"
+                          >
+                            <KeyRound className="w-3.5 h-3.5" />
+                            Reset Password
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/admin/employees/${emp.id}`)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-700 text-xs font-medium cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          Open
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -426,6 +461,39 @@ export function AdminEmployeesPage() {
               className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold"
             >
               Create Employee
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal open={!!resetTarget} onClose={() => setResetTarget(null)} title="Reset Employee Password">
+        <form onSubmit={handleResetPassword} className="space-y-4">
+          <p className="text-sm text-slate-600">
+            Set a new password for <span className="font-semibold text-slate-900">{resetTarget?.full_name}</span> ({resetTarget?.employee_code}). Active sessions will be terminated.
+          </p>
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">New Password (min 8) *</label>
+            <input
+              type="password"
+              required
+              minLength={8}
+              value={resetForm.newPassword}
+              onChange={(e) => setResetForm({ ...resetForm, newPassword: e.target.value })}
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+            />
+          </div>
+          <label className="flex items-center gap-2 text-sm text-slate-700">
+            <input
+              type="checkbox"
+              checked={resetForm.mustChangePassword}
+              onChange={(e) => setResetForm({ ...resetForm, mustChangePassword: e.target.checked })}
+            />
+            Require password change on next login
+          </label>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setResetTarget(null)} className="px-4 py-2 rounded-lg border border-slate-300 text-sm text-slate-700 cursor-pointer">Cancel</button>
+            <button type="submit" disabled={resetting} className="px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white text-sm font-semibold cursor-pointer">
+              {resetting ? 'Resetting...' : 'Reset Password'}
             </button>
           </div>
         </form>
