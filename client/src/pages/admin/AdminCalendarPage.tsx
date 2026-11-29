@@ -52,7 +52,9 @@ export function AdminCalendarPage() {
     employeeIds: [] as number[],
     departmentId: '',
     shiftTypeId: '',
-    date: selectedDate,
+    startDate: selectedDate,
+    endDate: selectedDate,
+    daysOfWeek: [0, 1, 2, 3, 4, 5, 6] as number[],
     notes: '',
   });
 
@@ -147,23 +149,42 @@ export function AdminCalendarPage() {
     setSelectedDate(t.toISOString().slice(0, 10));
   };
 
+  const buildAssignDates = () => {
+    const start = new Date(`${assignForm.startDate}T00:00:00Z`);
+    const end = new Date(`${assignForm.endDate}T00:00:00Z`);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end) return [];
+    const selected = new Set(assignForm.daysOfWeek);
+    const dates: string[] = [];
+    const cur = new Date(start);
+    while (cur <= end) {
+      if (selected.has(cur.getUTCDay())) dates.push(cur.toISOString().slice(0, 10));
+      cur.setUTCDate(cur.getUTCDate() + 1);
+    }
+    return dates;
+  };
+
   const handleAssign = async (e: React.FormEvent, allowConflicts = false) => {
     e.preventDefault();
     setError(null);
+    const dates = buildAssignDates();
+    if (dates.length === 0) {
+      setError('Select a valid date range and at least one day.');
+      return;
+    }
     try {
-      await apiFetch('/api/shifts/assign', {
+      const res = await apiFetch<{ createdCount: number; conflicts?: unknown[] }>('/api/shifts/assign', {
         method: 'POST',
         body: JSON.stringify({
           employeeIds: assignForm.employeeIds,
           departmentId: assignForm.departmentId ? Number(assignForm.departmentId) : null,
           shiftTypeId: Number(assignForm.shiftTypeId),
-          dates: [assignForm.date],
+          dates,
           notes: assignForm.notes,
           allowConflicts,
         }),
       });
       setAssignModal(false);
-      setSuccess('Shift assigned.');
+      setSuccess(`${res.createdCount} shift(s) assigned.`);
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to assign shift');
@@ -238,7 +259,7 @@ export function AdminCalendarPage() {
   };
 
   const openAssignForDate = (date: string) => {
-    setAssignForm((f) => ({ ...f, date }));
+    setAssignForm((f) => ({ ...f, startDate: date, endDate: date, daysOfWeek: [0, 1, 2, 3, 4, 5, 6] }));
     setDayModalDate(null);
     setAssignModal(true);
   };
@@ -665,9 +686,34 @@ export function AdminCalendarPage() {
       {/* Assign Shift Modal */}
       <Modal open={assignModal} onClose={() => setAssignModal(false)} title="Assign Shift">
         <form onSubmit={(e) => handleAssign(e, false)} className="space-y-3">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium mb-1">From Date *</label>
+              <input type="date" required value={assignForm.startDate} onChange={(e) => setAssignForm({ ...assignForm, startDate: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">To Date *</label>
+              <input type="date" required value={assignForm.endDate} onChange={(e) => setAssignForm({ ...assignForm, endDate: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+            </div>
+          </div>
           <div>
-            <label className="block text-xs font-medium mb-1">Date *</label>
-            <input type="date" required value={assignForm.date} onChange={(e) => setAssignForm({ ...assignForm, date: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+            <label className="block text-xs font-medium mb-1">Days</label>
+            <div className="flex flex-wrap gap-1.5">
+              {[['Mon',1],['Tue',2],['Wed',3],['Thu',4],['Fri',5],['Sat',6],['Sun',0]].map(([label, day]) => {
+                const d = Number(day);
+                const active = assignForm.daysOfWeek.includes(d);
+                return (
+                  <button
+                    key={String(label)}
+                    type="button"
+                    onClick={() => setAssignForm((f) => ({ ...f, daysOfWeek: active ? f.daysOfWeek.filter((x) => x !== d) : [...f.daysOfWeek, d] }))}
+                    className={`px-2.5 py-1 rounded-lg text-xs border ${active ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'}`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
           <div>
             <label className="block text-xs font-medium mb-1">Shift Type *</label>
@@ -676,29 +722,26 @@ export function AdminCalendarPage() {
             </select>
           </div>
           <div>
-            <label className="block text-xs font-medium mb-1">Department (bulk assign whole department)</label>
-            <select value={assignForm.departmentId} onChange={(e) => setAssignForm({ ...assignForm, departmentId: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white">
-              <option value="">Or select individual employees below</option>
-              {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs font-medium mb-1">Employees (hold Ctrl/Cmd for multiple)</label>
+            <label className="block text-xs font-medium mb-1">Employee *</label>
             <select
-              multiple
-              size={5}
-              value={assignForm.employeeIds.map(String)}
-              onChange={(e) =>
-                setAssignForm({
-                  ...assignForm,
-                  employeeIds: Array.from(e.target.selectedOptions, (o) => Number(o.value)),
-                })
-              }
+              value={assignForm.employeeIds[0] ? String(assignForm.employeeIds[0]) : ''}
+              onChange={(e) => setAssignForm({ ...assignForm, employeeIds: e.target.value ? [Number(e.target.value)] : [], departmentId: '' })}
               className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
             >
-              {employees.map((e) => <option key={e.id} value={e.id}>{e.full_name} ({e.employee_code})</option>)}
+              <option value="">Select employee</option>
+              {employees.map((emp) => <option key={emp.id} value={emp.id}>{emp.full_name} ({emp.employee_code})</option>)}
             </select>
           </div>
+          <details className="text-xs text-slate-500">
+            <summary className="cursor-pointer hover:text-slate-700">Bulk assign (optional)</summary>
+            <div className="mt-2 space-y-2">
+              <select value={assignForm.departmentId} onChange={(e) => setAssignForm({ ...assignForm, departmentId: e.target.value, employeeIds: [] })} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white">
+                <option value="">No department bulk</option>
+                {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+              </select>
+            </div>
+          </details>
+          <div className="text-[11px] text-slate-500">Selected: {buildAssignDates().length} day(s)</div>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setAssignModal(false)} className="px-4 py-2 rounded-lg border border-slate-300 text-sm">Cancel</button>
             <button type="submit" className="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-semibold">Assign</button>
