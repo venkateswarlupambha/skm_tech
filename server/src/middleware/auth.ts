@@ -303,7 +303,8 @@ export function csrfOriginCheck(allowedOrigin: string) {
     const origin = req.headers.origin;
     if (origin) {
       const hostOrigin = `${req.protocol}://${req.get('host')}`;
-      if (!allowed.has(origin) && origin !== hostOrigin) {
+      const devLocal = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin);
+      if (!allowed.has(origin) && origin !== hostOrigin && !devLocal) {
         res.status(403).json({ error: 'Cross-site request blocked' });
         return;
       }
