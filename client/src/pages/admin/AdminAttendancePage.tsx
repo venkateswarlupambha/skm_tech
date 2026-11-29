@@ -19,6 +19,7 @@ export function AdminAttendancePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
 
   const [empFilter, setEmpFilter] = useState('');
   const [monthFilter, setMonthFilter] = useState('');
@@ -172,6 +173,7 @@ export function AdminAttendancePage() {
 
       <AlertBanner type="error" message={error} onDismiss={() => setError(null)} />
       <AlertBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
+      <div className="mb-4"><input value={search} onChange={(e)=>setSearch(e.target.value)} placeholder="Search..." className="px-3 py-2 border border-slate-300 rounded-lg text-sm w-full sm:w-72" /></div>
 
       {/* Filters */}
       <div className="bg-white rounded-xl border border-slate-200 p-4 mb-5 grid grid-cols-1 sm:grid-cols-4 gap-3">
@@ -245,7 +247,7 @@ export function AdminAttendancePage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {records.map((r) => (
+                {records.filter((r)=>{const q=search.toLowerCase().trim(); return !q||[r.employee_name,r.employee_code,r.status,r.attendance_date,r.notes].some(v=>String(v??"").toLowerCase().includes(q));}).map((r) => (
                   <tr key={String(r.id)} className="hover:bg-slate-50/70">
                     <td className="px-4 py-3">
                       <div className="font-semibold text-slate-900">{String(r.employee_name)}</div>

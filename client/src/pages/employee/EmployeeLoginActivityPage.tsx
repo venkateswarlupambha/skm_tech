@@ -6,6 +6,7 @@ export function EmployeeLoginActivityPage() {
   const [events, setEvents] = useState<Array<Record<string, unknown>>>([]);
   const [timezone, setTimezone] = useState('Europe/London');
   const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -26,6 +27,7 @@ export function EmployeeLoginActivityPage() {
     <div>
       <PageHeader title="My Login Activity" subtitle={`Your personal portal sign-in and session history (${timezone})`} />
       <AlertBanner type="error" message={error} onDismiss={() => setError(null)} />
+      <div className="mb-4"><input value={search} onChange={(e)=>setSearch(e.target.value)} placeholder="Search..." className="px-3 py-2 border border-slate-300 rounded-lg text-sm w-full sm:w-72" /></div>
       {loading ? <LoadingSpinner /> : events.length === 0 ? <EmptyState title="No login events recorded" /> : (
         <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
           <div className="overflow-x-auto">
@@ -40,7 +42,7 @@ export function EmployeeLoginActivityPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {events.map((e) => (
+                {events.filter((e)=>{const q=search.toLowerCase().trim(); return !q||[e.event_type,e.device_info,e.ip_address,e.failure_reason].some(v=>String(v??"").toLowerCase().includes(q));}).map((e) => (
                   <tr key={String(e.id)}>
                     <td className="px-4 py-3"><StatusBadge status={String(e.event_type)} /></td>
                     <td className="px-4 py-3">{String(e.device_info || '—')}</td>

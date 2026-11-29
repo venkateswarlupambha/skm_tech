@@ -14,6 +14,7 @@ export function EmployeeAttendancePage() {
   const [month, setMonth] = useState('');
   const [year, setYear] = useState(String(new Date().getFullYear()));
   const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
@@ -118,6 +119,7 @@ export function EmployeeAttendancePage() {
       />
 
       <AlertBanner type="error" message={error} onDismiss={() => setError(null)} />
+      <div className="mb-4"><input value={search} onChange={(e)=>setSearch(e.target.value)} placeholder="Search..." className="px-3 py-2 border border-slate-300 rounded-lg text-sm w-full sm:w-72" /></div>
       <AlertBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
 
       <div className="bg-white rounded-xl border border-slate-200 p-3 mb-4 flex gap-3">
@@ -145,7 +147,7 @@ export function EmployeeAttendancePage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {data.records.map((r) => (
+                {data.records.filter((r)=>{const q=search.toLowerCase().trim(); return !q||[r.attendance_date,r.status,r.notes].some(v=>String(v??"").toLowerCase().includes(q));}).map((r) => (
                   <tr key={String(r.id)}>
                     <td className="px-4 py-3 font-medium">{String(r.attendance_date)}</td>
                     <td className="px-4 py-3">{formatDateTime(r.clock_in_at as string, data.timezone)}</td>

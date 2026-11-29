@@ -6,6 +6,7 @@ import { AlertBanner, EmptyState, LoadingSpinner, Modal, PageHeader, StatusBadge
 export function EmployeeSupportPage() {
   const [tickets, setTickets] = useState<Array<Record<string, unknown>>>([]);
   const [selected, setSelected] = useState<{ ticket: Record<string, unknown>; messages: Array<Record<string, unknown>> } | null>(null);
+  const [search, setSearch] = useState('');
   const [replyText, setReplyText] = useState('');
   const [replyFile, setReplyFile] = useState<File | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
@@ -81,7 +82,7 @@ export function EmployeeSupportPage() {
         <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
           {loading ? <LoadingSpinner /> : tickets.length === 0 ? <EmptyState title="No support tickets" /> : (
             <div className="divide-y divide-slate-100">
-              {tickets.map((t) => (
+              {tickets.filter((t)=>{const q=search.toLowerCase().trim(); return !q||[t.ticket_number,t.subject,t.status,t.priority,t.category].some(v=>String(v??"").toLowerCase().includes(q));}).map((t) => (
                 <button
                   key={String(t.id)}
                   type="button"

@@ -7,6 +7,7 @@ export function AdminTimesheetsPage() {
   const [imports, setImports] = useState<Array<Record<string, unknown>>>([]);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
 
   const [preview, setPreview] = useState<{
     importId: number;
@@ -129,6 +130,7 @@ export function AdminTimesheetsPage() {
 
       <AlertBanner type="error" message={error} onDismiss={() => setError(null)} />
       <AlertBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
+      <div className="mb-4"><input value={search} onChange={(e)=>setSearch(e.target.value)} placeholder="Search..." className="px-3 py-2 border border-slate-300 rounded-lg text-sm w-full sm:w-72" /></div>
 
       {/* Upload Box */}
       <div className="bg-white rounded-xl border border-slate-200 p-5 mb-6 shadow-xs">
@@ -255,7 +257,7 @@ export function AdminTimesheetsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {imports.map((imp) => (
+              {imports.filter((imp)=>{const q=search.toLowerCase().trim(); return !q||[imp.original_filename,imp.status,imp.source].some(v=>String(v??"").toLowerCase().includes(q));}).map((imp) => (
                 <tr key={String(imp.id)}>
                   <td className="px-4 py-3 font-medium">{String(imp.filename)}</td>
                   <td className="px-4 py-3">{String(imp.imported_by_name)}</td>

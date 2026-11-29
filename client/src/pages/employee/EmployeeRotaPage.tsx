@@ -7,6 +7,7 @@ export function EmployeeRotaPage() {
   const now = new Date();
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth());
+  const [search, setSearch] = useState('');
   const [shifts, setShifts] = useState<Array<Record<string, unknown>>>([]);
   const [holidays, setHolidays] = useState<Array<Record<string, unknown>>>([]);
   const [swaps, setSwaps] = useState<Array<Record<string, unknown>>>([]);
@@ -108,6 +109,7 @@ export function EmployeeRotaPage() {
       />
 
       <AlertBanner type="error" message={error} onDismiss={() => setError(null)} />
+      <div className="mb-4"><input value={search} onChange={(e)=>setSearch(e.target.value)} placeholder="Search..." className="px-3 py-2 border border-slate-300 rounded-lg text-sm w-full sm:w-72" /></div>
       <AlertBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
 
       {/* Month & Year Navigation */}
@@ -133,7 +135,7 @@ export function EmployeeRotaPage() {
                     <span className="capitalize">{String(h.holiday_type)} Holiday</span>
                   </div>
                 ))}
-                {shifts.map((s) => (
+                {shifts.filter((s)=>{const q=search.toLowerCase().trim(); return !q||[s.shift_date,s.shift_type_name,s.start_time,s.end_time,s.status,s.notes].some(v=>String(v??"").toLowerCase().includes(q));}).map((s) => (
                   <div key={String(s.id)} className="py-2.5 flex justify-between items-center gap-3">
                     <div className="flex items-start gap-2 min-w-0">
                       <span className="w-2.5 h-2.5 rounded-full mt-1 shrink-0" style={{ backgroundColor: String(s.color || (String(s.status) === 'completed' ? '#059669' : String(s.status) === 'cancelled' ? '#64748b' : '#2563eb')) }} />
