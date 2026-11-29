@@ -24,7 +24,7 @@ export function createSearchRoutes(db: DB): Router {
 
         const docs = await db.prepare(
           `SELECT d.id, d.title, d.scope, e.full_name as employee_name FROM documents d
-           LEFT JOIN employees e ON e.id=d.employee_id
+           LEFT JOIN employees e ON e.id=d.owner_employee_id
            WHERE LOWER(d.title) LIKE ? OR LOWER(COALESCE(d.original_filename,'')) LIKE ?
            ORDER BY d.created_at DESC LIMIT ?`
         ).all(q,q,limit) as any[];
@@ -40,7 +40,7 @@ export function createSearchRoutes(db: DB): Router {
         const empId = req.auth!.employeeId;
         if (empId) {
           const myDocs = await db.prepare(
-            `SELECT id, title, scope FROM documents WHERE (employee_id=? OR scope='company') AND (LOWER(title) LIKE ? OR LOWER(COALESCE(original_filename,'')) LIKE ?) ORDER BY created_at DESC LIMIT ?`
+            `SELECT id, title, scope FROM documents WHERE (owner_employee_id=? OR scope='company') AND (LOWER(title) LIKE ? OR LOWER(COALESCE(original_filename,'')) LIKE ?) ORDER BY created_at DESC LIMIT ?`
           ).all(empId,q,q,limit) as any[];
           for (const d of myDocs) results.push({ type:'document', id:d.id, title:d.title, subtitle:d.scope, url:'/employee/documents' });
 
