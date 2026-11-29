@@ -335,16 +335,16 @@ export function AdminCalendarPage() {
         subtitle="Schedule shifts across past, current, and future years with recurring rules and conflict checks"
         actions={
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => setTypeModal(true)} className="px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium">
+            <button type="button" onClick={() => setTypeModal(true)} className="px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium cursor-pointer">
               + Shift Type
             </button>
-            <button type="button" onClick={handleCopyPrevWeek} className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium">
+            <button type="button" onClick={handleCopyPrevWeek} className="cursor-pointer inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium cursor-pointer">
               <Copy className="w-3.5 h-3.5" /> Copy Prev Week
             </button>
-            <button type="button" onClick={() => setRecurringModal(true)} className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold">
+            <button type="button" onClick={() => setRecurringModal(true)} className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold cursor-pointer">
               <Repeat className="w-3.5 h-3.5" /> Recurring Rota
             </button>
-            <button type="button" onClick={() => setAssignModal(true)} className="inline-flex items-center gap-1 px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold">
+            <button type="button" onClick={() => setAssignModal(true)} className="inline-flex items-center gap-1 px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold cursor-pointer">
               <Plus className="w-4 h-4" /> Assign Shift
             </button>
           </div>
@@ -358,7 +358,7 @@ export function AdminCalendarPage() {
       <div className="bg-white rounded-xl border border-slate-200 p-4 mb-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-1.5">
-            <button type="button" onClick={() => setYear((y) => y - 1)} className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-medium hover:bg-slate-50">
+            <button type="button" onClick={() => setYear((y) => y - 1)} className="cursor-pointer px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-medium hover:bg-slate-50">
               « Prev Year
             </button>
             <button
@@ -369,7 +369,7 @@ export function AdminCalendarPage() {
                   setYear((y) => y - 1);
                 } else setMonth((m) => m - 1);
               }}
-              className="p-1.5 rounded-lg border border-slate-300 hover:bg-slate-50"
+              className="cursor-pointer p-1.5 rounded-lg border border-slate-300 hover:bg-slate-50"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
@@ -394,14 +394,14 @@ export function AdminCalendarPage() {
                   setYear((y) => y + 1);
                 } else setMonth((m) => m + 1);
               }}
-              className="p-1.5 rounded-lg border border-slate-300 hover:bg-slate-50"
+              className="cursor-pointer p-1.5 rounded-lg border border-slate-300 hover:bg-slate-50"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
-            <button type="button" onClick={() => setYear((y) => y + 1)} className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-medium hover:bg-slate-50">
+            <button type="button" onClick={() => setYear((y) => y + 1)} className="cursor-pointer px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-medium hover:bg-slate-50">
               Next Year »
             </button>
-            <button type="button" onClick={goToday} className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-medium">
+            <button type="button" onClick={goToday} className="cursor-pointer px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-medium">
               Today
             </button>
           </div>
@@ -438,8 +438,8 @@ export function AdminCalendarPage() {
                     {s.target_name ? ` ⇄ ${String(s.target_name)}` : ''} — {String(s.reason)}
                   </div>
                   <div className="flex gap-2 shrink-0">
-                    <button type="button" onClick={() => reviewSwap(Number(s.id), 'approved')} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600 text-white"><Check className="w-3 h-3" /> Approve</button>
-                    <button type="button" onClick={() => reviewSwap(Number(s.id), 'rejected')} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-rose-600 text-white"><X className="w-3 h-3" /> Reject</button>
+                    <button type="button" onClick={() => reviewSwap(Number(s.id), 'approved')} className="cursor-pointer inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600 text-white"><Check className="w-3 h-3" /> Approve</button>
+                    <button type="button" onClick={() => reviewSwap(Number(s.id), 'rejected')} className="cursor-pointer inline-flex items-center gap-1 px-2.5 py-1 rounded bg-rose-600 text-white"><X className="w-3 h-3" /> Reject</button>
                   </div>
                 </div>
               ))}
@@ -456,8 +456,8 @@ export function AdminCalendarPage() {
                     {a.notes ? ` — ${String(a.notes)}` : ''}
                   </div>
                   <div className="flex gap-2 shrink-0">
-                    <button type="button" onClick={() => reviewAvailability(Number(a.id), 'approved')} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600 text-white"><Check className="w-3 h-3" /> Approve</button>
-                    <button type="button" onClick={() => reviewAvailability(Number(a.id), 'rejected')} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-rose-600 text-white"><X className="w-3 h-3" /> Reject</button>
+                    <button type="button" onClick={() => reviewAvailability(Number(a.id), 'approved')} className="cursor-pointer inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600 text-white"><Check className="w-3 h-3" /> Approve</button>
+                    <button type="button" onClick={() => reviewAvailability(Number(a.id), 'rejected')} className="cursor-pointer inline-flex items-center gap-1 px-2.5 py-1 rounded bg-rose-600 text-white"><X className="w-3 h-3" /> Reject</button>
                   </div>
                 </div>
               ))}
@@ -533,7 +533,7 @@ export function AdminCalendarPage() {
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="text-xs text-slate-500">{selectedDayShifts.length} shift(s), {selectedDayHolidays.length} holiday(s), {selectedDayLeaves.length} approved leave(s)</div>
-              <button type="button" onClick={() => openAssignForDate(dayModalDate)} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold">
+              <button type="button" onClick={() => openAssignForDate(dayModalDate)} className="cursor-pointer inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold">
                 <Plus className="w-3.5 h-3.5" /> Add Shift
               </button>
             </div>
@@ -567,11 +567,11 @@ export function AdminCalendarPage() {
                     </div>
                   </div>
                   <div className="flex flex-wrap gap-1.5 shrink-0">
-                    <button type="button" onClick={() => openEditShift(s)} className="px-2.5 py-1 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs inline-flex items-center gap-1"><Pencil className="w-3 h-3" /> Edit</button>
-                    {String(s.status) !== 'completed' && <button type="button" onClick={() => updateShiftStatus(Number(s.id), 'completed')} className="px-2.5 py-1 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs">Complete</button>}
-                    {String(s.status) !== 'cancelled' && <button type="button" onClick={() => updateShiftStatus(Number(s.id), 'cancelled')} className="px-2.5 py-1 rounded bg-slate-100 text-slate-700 border border-slate-200 text-xs">Cancel</button>}
-                    {String(s.status) !== 'scheduled' && <button type="button" onClick={() => updateShiftStatus(Number(s.id), 'scheduled')} className="px-2.5 py-1 rounded bg-blue-50 text-blue-700 border border-blue-200 text-xs">Reopen</button>}
-                    <button type="button" onClick={() => deleteShift(Number(s.id))} className="px-2.5 py-1 rounded bg-rose-50 text-rose-700 border border-rose-200 text-xs inline-flex items-center gap-1"><Trash2 className="w-3 h-3" /> Delete</button>
+                    <button type="button" onClick={() => openEditShift(s)} className="cursor-pointer px-2.5 py-1 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs inline-flex items-center gap-1"><Pencil className="w-3 h-3" /> Edit</button>
+                    {String(s.status) !== 'completed' && <button type="button" onClick={() => updateShiftStatus(Number(s.id), 'completed')} className="cursor-pointer px-2.5 py-1 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs">Complete</button>}
+                    {String(s.status) !== 'cancelled' && <button type="button" onClick={() => updateShiftStatus(Number(s.id), 'cancelled')} className="cursor-pointer px-2.5 py-1 rounded bg-slate-100 text-slate-700 border border-slate-200 text-xs">Cancel</button>}
+                    {String(s.status) !== 'scheduled' && <button type="button" onClick={() => updateShiftStatus(Number(s.id), 'scheduled')} className="cursor-pointer px-2.5 py-1 rounded bg-blue-50 text-blue-700 border border-blue-200 text-xs">Reopen</button>}
+                    <button type="button" onClick={() => deleteShift(Number(s.id))} className="cursor-pointer px-2.5 py-1 rounded bg-rose-50 text-rose-700 border border-rose-200 text-xs inline-flex items-center gap-1"><Trash2 className="w-3 h-3" /> Delete</button>
                   </div>
                 </div>
               ))}
@@ -625,8 +625,8 @@ export function AdminCalendarPage() {
             </label>
           )}
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setEditModal(false)} className="px-4 py-2 rounded-lg border border-slate-300 text-sm">Cancel</button>
-            <button type="submit" className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-semibold">Save Changes</button>
+            <button type="button" onClick={() => setEditModal(false)} className="cursor-pointer px-4 py-2 rounded-lg border border-slate-300 text-sm">Cancel</button>
+            <button type="submit" className="cursor-pointer px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-semibold">Save Changes</button>
           </div>
         </form>
       </Modal>
@@ -655,7 +655,7 @@ export function AdminCalendarPage() {
                     key={String(label)}
                     type="button"
                     onClick={() => setAssignForm((f) => ({ ...f, daysOfWeek: active ? f.daysOfWeek.filter((x) => x !== d) : [...f.daysOfWeek, d] }))}
-                    className={`px-2.5 py-1 rounded-lg text-xs border ${active ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'}`}
+                    className={`cursor-pointer px-2.5 py-1 rounded-lg text-xs border ${active ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'}`}
                   >
                     {label}
                   </button>
@@ -691,8 +691,8 @@ export function AdminCalendarPage() {
           </details>
           <div className="text-[11px] text-slate-500">Selected: {buildAssignDates().length} day(s)</div>
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setAssignModal(false)} className="px-4 py-2 rounded-lg border border-slate-300 text-sm">Cancel</button>
-            <button type="submit" className="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-semibold">Assign</button>
+            <button type="button" onClick={() => setAssignModal(false)} className="cursor-pointer px-4 py-2 rounded-lg border border-slate-300 text-sm">Cancel</button>
+            <button type="submit" className="cursor-pointer px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-semibold">Assign</button>
           </div>
         </form>
       </Modal>
@@ -750,8 +750,8 @@ export function AdminCalendarPage() {
             </select>
           </div>
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setRecurringModal(false)} className="px-4 py-2 rounded-lg border border-slate-300 text-sm">Cancel</button>
-            <button type="submit" className="px-4 py-2 rounded-lg bg-slate-900 text-white text-sm font-semibold">Generate Schedule</button>
+            <button type="button" onClick={() => setRecurringModal(false)} className="cursor-pointer px-4 py-2 rounded-lg border border-slate-300 text-sm">Cancel</button>
+            <button type="submit" className="cursor-pointer px-4 py-2 rounded-lg bg-slate-900 text-white text-sm font-semibold">Generate Schedule</button>
           </div>
         </form>
       </Modal>
@@ -766,8 +766,8 @@ export function AdminCalendarPage() {
             <input type="number" min={0} value={newTypeForm.breakMinutes} onChange={(e) => setNewTypeForm({ ...newTypeForm, breakMinutes: Number(e.target.value) })} className="px-3 py-2 border border-slate-300 rounded-lg text-sm" />
           </div>
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setTypeModal(false)} className="px-4 py-2 rounded-lg border border-slate-300 text-sm">Cancel</button>
-            <button type="submit" className="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-semibold">Create</button>
+            <button type="button" onClick={() => setTypeModal(false)} className="cursor-pointer px-4 py-2 rounded-lg border border-slate-300 text-sm">Cancel</button>
+            <button type="submit" className="cursor-pointer px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-semibold">Create</button>
           </div>
         </form>
       </Modal>
