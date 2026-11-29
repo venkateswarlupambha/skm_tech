@@ -4,11 +4,8 @@ import { apiFetch } from '../../api/client';
 import { Department, EmployeeRow, ShiftType } from '../../types';
 import { AlertBanner, LoadingSpinner, Modal, PageHeader, StatusBadge } from '../../components/UI';
 
-type CalView = 'day' | 'week' | 'month' | 'year';
-
 export function AdminCalendarPage() {
   const now = new Date();
-  const [view, setView] = useState<CalView>('month');
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth()); // 0-11
   const [selectedDate, setSelectedDate] = useState(now.toISOString().slice(0, 10));
@@ -80,24 +77,9 @@ export function AdminCalendarPage() {
   });
 
   const computeRange = () => {
-    if (view === 'year') {
-      return { startDate: `${year}-01-01`, endDate: `${year}-12-31` };
-    }
-    if (view === 'month') {
-      const mStr = String(month + 1).padStart(2, '0');
-      const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
-      return { startDate: `${year}-${mStr}-01`, endDate: `${year}-${mStr}-${String(lastDay).padStart(2, '0')}` };
-    }
-    if (view === 'week') {
-      const d = new Date(`${selectedDate}T00:00:00Z`);
-      const day = (d.getUTCDay() + 6) % 7; // Monday = 0
-      const start = new Date(d);
-      start.setUTCDate(d.getUTCDate() - day);
-      const end = new Date(start);
-      end.setUTCDate(start.getUTCDate() + 6);
-      return { startDate: start.toISOString().slice(0, 10), endDate: end.toISOString().slice(0, 10) };
-    }
-    return { startDate: selectedDate, endDate: selectedDate };
+    const mStr = String(month + 1).padStart(2, '0');
+    const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+    return { startDate: `${year}-${mStr}-01`, endDate: `${year}-${mStr}-${String(lastDay).padStart(2, '0')}` };
   };
 
   const load = async () => {
@@ -140,7 +122,7 @@ export function AdminCalendarPage() {
 
   useEffect(() => {
     load();
-  }, [view, year, month, selectedDate, empFilter, deptFilter, typeFilter]);
+  }, [year, month, empFilter, deptFilter, typeFilter]);
 
   const goToday = () => {
     const t = new Date();
@@ -424,18 +406,7 @@ export function AdminCalendarPage() {
             </button>
           </div>
 
-          <div className="flex rounded-lg border border-slate-300 overflow-hidden text-xs font-medium">
-            {(['day', 'week', 'month', 'year'] as CalView[]).map((v) => (
-              <button
-                key={v}
-                type="button"
-                onClick={() => setView(v)}
-                className={`px-3 py-1.5 capitalize ${view === v ? 'bg-blue-600 text-white' : 'bg-white text-slate-700 hover:bg-slate-50'}`}
-              >
-                {v}
-              </button>
-            ))}
-          </div>
+
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -507,7 +478,7 @@ export function AdminCalendarPage() {
 
       {loading ? (
         <LoadingSpinner />
-      ) : view === 'month' ? (
+      ) : (
         <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
           <div className="grid grid-cols-7 bg-slate-50 border-b border-slate-200 text-center text-xs font-semibold text-slate-600 py-2">
             {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => <div key={d}>{d}</div>)}
@@ -553,29 +524,6 @@ export function AdminCalendarPage() {
                 </div>
               );
             })}
-          </div>
-        </div>
-      ) : (
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
-          <h3 className="text-sm font-semibold text-slate-900 mb-3">
-            {view === 'year' ? `Yearly Schedule (${year})` : view === 'week' ? `Weekly Schedule (${selectedDate})` : `Daily Schedule (${selectedDate})`} — {shifts.length} shifts, {holidays.length} holidays, {leaves.length} approved leaves
-          </h3>
-          <div className="divide-y divide-slate-100 text-xs">
-            {shifts.map((s) => (
-              <div key={String(s.id)} className="py-2 flex items-center justify-between gap-2">
-                <div>
-                  <span className="font-mono font-semibold text-slate-800 mr-2">{String(s.shift_date)}</span>
-                  <span className="font-semibold text-slate-900">{String(s.employee_name)}</span>
-                  <span className="text-slate-500 ml-2">{String(s.shift_type_name)} ({String(s.start_time)} - {String(s.end_time)})</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <StatusBadge status={String(s.status)} />
-                  <button type="button" onClick={() => deleteShift(Number(s.id))} className="text-slate-400 hover:text-rose-600">
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            ))}
           </div>
         </div>
       )}
