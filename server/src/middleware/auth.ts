@@ -11,7 +11,7 @@ export interface AuthUser {
   username: string;
   email: string;
   roleId: number;
-  roleName: 'super_admin' | 'admin' | 'manager' | 'employee' | string;
+  roleName: 'admin' | 'manager' | 'employee' | string;
   roleDisplayName: string;
   employeeId: number | null;
   employeeCode: string | null;
@@ -30,11 +30,11 @@ declare global {
 }
 
 export function isAdminRole(roleName: string): boolean {
-  return roleName === 'super_admin' || roleName === 'admin';
+  return roleName === 'admin';
 }
 
 export function hasPermission(user: AuthUser, resource: string, action: string): boolean {
-  if (user.roleName === 'super_admin') return true;
+  if (user.roleName === 'admin') return true;
   return user.permissions.has(`${resource}:${action}`) || user.permissions.has(`${resource}:manage`);
 }
 
@@ -213,8 +213,8 @@ export function requireSuperAdmin(req: Request, res: Response, next: NextFunctio
     res.status(401).json({ error: 'Authentication required' });
     return;
   }
-  if (req.auth.roleName !== 'super_admin') {
-    res.status(403).json({ error: 'Super Admin privileges required' });
+  if (req.auth.roleName !== 'admin') {
+    res.status(403).json({ error: 'Admin privileges required' });
     return;
   }
   next();

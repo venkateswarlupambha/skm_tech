@@ -13,7 +13,7 @@ import { recordAudit } from '../services/auditService.js';
 
 type ReportType = 'attendance' | 'login_activity' | 'shifts' | 'leave' | 'tasks' | 'documents' | 'payslips';
 
-function queryReportRows(
+async function queryReportRows(
   db: DB,
   type: ReportType,
   filters: {
@@ -26,7 +26,7 @@ function queryReportRows(
     status?: string;
   },
   scope: number[] | null
-): { columns: string[]; rows: Record<string, unknown>[] } {
+): Promise<{ columns: string[]; rows: Record<string, unknown>[] }> {
   const empScope = (col: string) => (scope ? `AND ${col} IN (${scope.length ? scope.join(',') : -1})` : '');
   const ym = filters.month && filters.year ? `${filters.year}-${String(filters.month).padStart(2, '0')}` : null;
 
@@ -41,7 +41,7 @@ function queryReportRows(
     else if (filters.year) { cond.push('substr(ar.attendance_date, 1, 4) = ?'); params.push(filters.year); }
     if (filters.status && filters.status !== 'all') { cond.push('ar.status = ?'); params.push(filters.status); }
 
-    const rows = db.prepare(
+    const rows = await db.prepare(
       `SELECT e.employee_code AS EmployeeID, e.full_name AS EmployeeName, COALESCE(d.name, '') AS Department,
               ar.attendance_date AS Date, ar.status AS Status, COALESCE(ar.clock_in_at, '') AS ClockIn,
               COALESCE(ar.clock_out_at, '') AS ClockOut, ar.total_break_minutes AS BreakMinutes,
@@ -69,7 +69,7 @@ function queryReportRows(
     else if (filters.year) { cond.push('substr(le.created_at, 1, 4) = ?'); params.push(filters.year); }
     if (filters.status && filters.status !== 'all') { cond.push('le.event_type = ?'); params.push(filters.status); }
 
-    const rows = db.prepare(
+    const rows = await db.prepare(
       `SELECT COALESCE(e.employee_code, '') AS EmployeeID, COALESCE(e.full_name, le.identifier_attempted) AS EmployeeName,
               le.event_type AS EventType, COALESCE(le.login_at, '') AS LoginAt, COALESCE(le.logout_at, '') AS LogoutAt,
               COALESCE(le.duration_seconds, 0) AS DurationSeconds, le.device_info AS Device, le.ip_address AS IP,
@@ -96,7 +96,7 @@ function queryReportRows(
     else if (filters.year) { cond.push('substr(sa.shift_date, 1, 4) = ?'); params.push(filters.year); }
     if (filters.status && filters.status !== 'all') { cond.push('sa.status = ?'); params.push(filters.status); }
 
-    const rows = db.prepare(
+    const rows = await db.prepare(
       `SELECT e.employee_code AS EmployeeID, e.full_name AS EmployeeName, COALESCE(d.name, '') AS Department,
               sa.shift_date AS ShiftDate, st.name AS ShiftType, sa.start_time AS StartTime, sa.end_time AS EndTime,
               sa.break_minutes AS BreakMinutes, sa.status AS Status
@@ -122,7 +122,7 @@ function queryReportRows(
     else if (filters.year) { cond.push('substr(lr.start_date, 1, 4) = ?'); params.push(filters.year); }
     if (filters.status && filters.status !== 'all') { cond.push('lr.status = ?'); params.push(filters.status); }
 
-    const rows = db.prepare(
+    const rows = await db.prepare(
       `SELECT e.employee_code AS EmployeeID, e.full_name AS EmployeeName, COALESCE(d.name, '') AS Department,
               lt.name AS LeaveType, lr.start_date AS StartDate, lr.end_date AS EndDate,
               lr.total_days AS TotalDays, lr.status AS Status, lr.reason AS Reason
@@ -145,10 +145,10 @@ function queryReportRows(
     if (filters.departmentId) { cond.push('t.department_id = ?'); params.push(filters.departmentId); }
     if (filters.status && filters.status !== 'all') { cond.push('t.status = ?'); params.push(filters.status); }
 
-    const rows = db.prepare(
+    const rows = await db.prepare(
       `SELECT t.id AS TaskID, t.title AS Title, t.priority AS Priority, t.status AS Status,
               COALESCE(t.due_date, '') AS DueDate, COALESCE(d.name, '') AS Department,
-              COALESCE(GROUP_CONCAT(e.full_name, ', '), 'Unassigned') AS Assignees
+              COALESCE(STRING_AGG(e.full_name, ', '), 'Unassigned') AS Assignees
        FROM tasks t
        LEFT JOIN departments d ON d.id = t.department_id
        LEFT JOIN task_assignments ta ON ta.task_id = t.id
@@ -169,7 +169,7 @@ function queryReportRows(
     if (filters.employeeId) { cond.push('d.owner_employee_id = ?'); params.push(filters.employeeId); }
     if (filters.status && filters.status !== 'all') { cond.push('d.verification_status = ?'); params.push(filters.status); }
 
-    const rows = db.prepare(
+    const rows = await db.prepare(
       `SELECT d.id AS DocumentID, d.title AS Title, d.scope AS Scope, COALESCE(dc.name, '') AS Category,
               COALESCE(e.full_name, 'Company') AS Owner, d.verification_status AS VerificationStatus,
               COALESCE(d.verified_at, '') AS VerifiedAt, COALESCE(d.expiry_date, '') AS ExpiryDate
@@ -192,7 +192,7 @@ function queryReportRows(
   if (filters.year) { cond.push('p.pay_year = ?'); params.push(Number(filters.year)); }
   if (filters.month) { cond.push('p.pay_month = ?'); params.push(Number(filters.month)); }
 
-  const rows = db.prepare(
+  const rows = await db.prepare(
     `SELECT e.employee_code AS EmployeeID, e.full_name AS EmployeeName, p.pay_year AS Year, p.pay_month AS Month,
             p.title AS Title, p.status AS Status, p.delivery_status AS DeliveryStatus, p.created_at AS UploadedAt
      FROM payslips p
@@ -209,7 +209,7 @@ function queryReportRows(
 export function createReportRoutes(db: DB): Router {
   const router = Router();
 
-  router.get('/:type', requireAuth, requireAdmin, requirePermission('reports', 'view'), (req, res) => {
+  router.get('/:type', requireAuth, requireAdmin, requirePermission('reports', 'view'), async (req, res) => {
     const type = req.params.type as ReportType;
     const allowed: ReportType[] = ['attendance', 'login_activity', 'shifts', 'leave', 'tasks', 'documents', 'payslips'];
     if (!allowed.includes(type)) {
@@ -220,8 +220,8 @@ export function createReportRoutes(db: DB): Router {
       res.status(403).json({ error: 'Payslip reports are restricted to Administrators' });
       return;
     }
-    const scope = getManagedEmployeeScope(db, req.auth!);
-    const result = queryReportRows(
+    const scope = await getManagedEmployeeScope(db, req.auth!);
+    const result = await queryReportRows(
       db,
       type,
       {
@@ -247,8 +247,8 @@ export function createReportRoutes(db: DB): Router {
         return;
       }
 
-      const scope = getManagedEmployeeScope(db, req.auth!);
-      const { columns, rows } = queryReportRows(
+      const scope = await getManagedEmployeeScope(db, req.auth!);
+      const { columns, rows } = await queryReportRows(
         db,
         type,
         {
@@ -263,7 +263,7 @@ export function createReportRoutes(db: DB): Router {
         scope
       );
 
-      recordAudit(db, {
+      await recordAudit(db, {
         actorUserId: req.auth!.userId,
         action: 'REPORT_EXPORTED',
         entityType: 'report',
@@ -311,7 +311,7 @@ export function createReportRoutes(db: DB): Router {
       };
       const lines = [
         columns.map(escapeCsv).join(','),
-        ...rows.map((r) => columns.map((c) => escapeCsv(r[c])).join(',')),
+        ...rows.map((r: Record<string, unknown>) => columns.map((c: string) => escapeCsv(r[c])).join(',')),
       ];
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader('Content-Disposition', `attachment; filename="skm_${type}_report.csv"`);

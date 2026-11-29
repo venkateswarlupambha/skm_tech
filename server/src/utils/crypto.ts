@@ -17,20 +17,38 @@ export function hashPassword(password: string): string {
 
 export function verifyPassword(password: string, storedHash: string): boolean {
   const parts = storedHash.split(':');
-  if (parts.length !== 6 || parts[0] !== 'scrypt') {
-    return false;
+  if (parts[0] !== 'scrypt') return false;
+
+  // Current format: scrypt:N:r:p:salt:hash
+  if (parts.length === 6) {
+    const N = Number(parts[1]);
+    const r = Number(parts[2]);
+    const p = Number(parts[3]);
+    const salt = parts[4];
+    const expectedHex = parts[5];
+    if (!salt || !expectedHex || !Number.isFinite(N) || !Number.isFinite(r) || !Number.isFinite(p)) {
+      return false;
+    }
+    const expectedBuf = Buffer.from(expectedHex, 'hex');
+    const derived = crypto.scryptSync(password, salt, expectedBuf.length, { N, r, p });
+    return crypto.timingSafeEqual(expectedBuf, derived);
   }
-  const N = Number(parts[1]);
-  const r = Number(parts[2]);
-  const p = Number(parts[3]);
-  const salt = parts[4];
-  const expectedHex = parts[5];
-  if (!salt || !expectedHex || !Number.isFinite(N) || !Number.isFinite(r) || !Number.isFinite(p)) {
-    return false;
+
+  // Legacy format: scrypt:salt:hash (default params)
+  if (parts.length === 3) {
+    const salt = parts[1];
+    const expectedHex = parts[2];
+    if (!salt || !expectedHex) return false;
+    const expectedBuf = Buffer.from(expectedHex, 'hex');
+    const derived = crypto.scryptSync(password, salt, expectedBuf.length, {
+      N: SCRYPT_COST,
+      r: SCRYPT_BLOCK_SIZE,
+      p: SCRYPT_PARALLEL,
+    });
+    return crypto.timingSafeEqual(expectedBuf, derived);
   }
-  const expectedBuf = Buffer.from(expectedHex, 'hex');
-  const derived = crypto.scryptSync(password, salt, expectedBuf.length, { N, r, p });
-  return crypto.timingSafeEqual(expectedBuf, derived);
+
+  return false;
 }
 
 export function generateSessionToken(): string {

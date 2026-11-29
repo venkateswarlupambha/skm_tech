@@ -23,12 +23,12 @@ export function createLeaveRoutes(db: DB): Router {
   const router = Router();
 
   // Leave Types
-  router.get('/types', requireAuth, (_req, res) => {
-    const leaveTypes = db.prepare(`SELECT * FROM leave_types WHERE is_active = 1 ORDER BY id ASC`).all();
+  router.get('/types', requireAuth, async (_req, res) => {
+    const leaveTypes = await db.prepare(`SELECT * FROM leave_types WHERE is_active = TRUE ORDER BY id ASC`).all();
     res.json({ leaveTypes });
   });
 
-  router.post('/types', requireAuth, requireStrictAdmin, (req, res, next) => {
+  router.post('/types', requireAuth, requireStrictAdmin, async (req, res, next) => {
     try {
       const data = z
         .object({
@@ -38,10 +38,10 @@ export function createLeaveRoutes(db: DB): Router {
           isPaid: z.boolean().default(true),
         })
         .parse(req.body);
-      const r = db
+      const r = await db
         .prepare(
           `INSERT INTO leave_types (name, code, default_annual_allowance, is_paid, requires_approval, is_active, created_at)
-           VALUES (?, ?, ?, ?, 1, 1, ?)`
+           VALUES (?, ?, ?, ?, TRUE, TRUE, ?)`
         )
         .run(data.name, data.code, data.defaultAnnualAllowance, data.isPaid ? 1 : 0, nowIso());
       res.status(201).json({ id: Number(r.lastInsertRowid) });
@@ -51,15 +51,15 @@ export function createLeaveRoutes(db: DB): Router {
   });
 
   // Employee: my leave & balances
-  router.get('/me', requireAuth, (req, res) => {
+  router.get('/me', requireAuth, async (req, res) => {
     const auth = req.auth!;
     if (!auth.employeeId) {
       res.status(404).json({ error: 'No employee profile linked' });
       return;
     }
     const year = String(req.query.year || new Date().getUTCFullYear());
-    const requests = db
-      .prepare(
+    const requests = await db
+        .prepare(
         `SELECT lr.*, lt.name AS leave_type_name, lt.is_paid
          FROM leave_requests lr
          JOIN leave_types lt ON lt.id = lr.leave_type_id
@@ -68,7 +68,7 @@ export function createLeaveRoutes(db: DB): Router {
       )
       .all(auth.employeeId);
 
-    const types = db.prepare(`SELECT * FROM leave_types WHERE is_active = 1`).all() as Array<{
+    const types = await db.prepare(`SELECT * FROM leave_types WHERE is_active = TRUE`).all() as Array<{
       id: number;
       name: string;
       code: string;
@@ -76,8 +76,8 @@ export function createLeaveRoutes(db: DB): Router {
       is_paid: number;
     }>;
 
-    const usedRows = db
-      .prepare(
+    const usedRows = await db
+        .prepare(
         `SELECT leave_type_id, COALESCE(SUM(total_days), 0) AS used
          FROM leave_requests
          WHERE employee_id = ? AND status = 'approved' AND substr(start_date, 1, 4) = ?
@@ -98,7 +98,7 @@ export function createLeaveRoutes(db: DB): Router {
   });
 
   // Employee: request leave
-  router.post('/request', requireAuth, (req, res, next) => {
+  router.post('/request', requireAuth, async (req, res, next) => {
     try {
       const auth = req.auth!;
       if (!auth.employeeId) {
@@ -121,21 +121,21 @@ export function createLeaveRoutes(db: DB): Router {
       }
 
       const now = nowIso();
-      const r = db
+      const r = await db
         .prepare(
           `INSERT INTO leave_requests (employee_id, leave_type_id, start_date, end_date, total_days, reason, status, created_at, updated_at)
            VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)`
         )
         .run(auth.employeeId, data.leaveTypeId, data.startDate, data.endDate, totalDays, data.reason, now, now);
 
-      notifyAdmins(db, {
+      await notifyAdmins(db, {
         category: 'leave',
         title: 'New Leave Request',
         message: `${auth.fullName} requested ${totalDays} day(s) of leave (${data.startDate} to ${data.endDate}).`,
         linkUrl: '/admin/leave',
       });
 
-      recordAudit(db, {
+      await recordAudit(db, {
         actorUserId: auth.userId,
         action: 'LEAVE_REQUESTED',
         entityType: 'leave_request',
@@ -151,9 +151,9 @@ export function createLeaveRoutes(db: DB): Router {
   });
 
   // Admin: list all leave requests
-  router.get('/', requireAuth, requireAdmin, requirePermission('leave', 'view'), (req, res) => {
+  router.get('/', requireAuth, requireAdmin, requirePermission('leave', 'view'), async (req, res) => {
     const auth = req.auth!;
-    const scope = getManagedEmployeeScope(db, auth);
+    const scope = await getManagedEmployeeScope(db, auth);
     const { status, employeeId, month, year } = req.query;
 
     const conditions = ['1=1'];
@@ -178,8 +178,8 @@ export function createLeaveRoutes(db: DB): Router {
       params.push(year, year);
     }
 
-    const requests = db
-      .prepare(
+    const requests = await db
+        .prepare(
         `SELECT lr.*, lt.name AS leave_type_name, lt.is_paid,
                 e.full_name AS employee_name, e.employee_code, d.name AS department_name
          FROM leave_requests lr
@@ -195,7 +195,7 @@ export function createLeaveRoutes(db: DB): Router {
   });
 
   // Admin: create leave record directly
-  router.post('/', requireAuth, requireAdmin, requirePermission('leave', 'create'), (req, res, next) => {
+  router.post('/', requireAuth, requireAdmin, requirePermission('leave', 'create'), async (req, res, next) => {
     try {
       const data = z
         .object({
@@ -213,7 +213,7 @@ export function createLeaveRoutes(db: DB): Router {
         return;
       }
       const now = nowIso();
-      const r = db
+      const r = await db
         .prepare(
           `INSERT INTO leave_requests (employee_id, leave_type_id, start_date, end_date, total_days, reason, status, reviewed_by_user_id, reviewed_at, created_at, updated_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -232,7 +232,7 @@ export function createLeaveRoutes(db: DB): Router {
           now
         );
 
-      recordAudit(db, {
+      await recordAudit(db, {
         actorUserId: req.auth!.userId,
         action: 'LEAVE_CREATED_ADMIN',
         entityType: 'leave_request',
@@ -247,7 +247,7 @@ export function createLeaveRoutes(db: DB): Router {
   });
 
   // Admin: approve/reject leave
-  router.post('/:id/review', requireAuth, requireAdmin, requirePermission('leave', 'approve'), (req, res, next) => {
+  router.post('/:id/review', requireAuth, requireAdmin, requirePermission('leave', 'approve'), async (req, res, next) => {
     try {
       const id = Number(req.params.id);
       const { decision, reviewNotes } = z
@@ -257,7 +257,7 @@ export function createLeaveRoutes(db: DB): Router {
         })
         .parse(req.body);
 
-      const leave = db.prepare(`SELECT * FROM leave_requests WHERE id = ?`).get(id) as
+      const leave = await db.prepare(`SELECT * FROM leave_requests WHERE id = ?`).get(id) as
         | { id: number; employee_id: number; start_date: string; end_date: string }
         | undefined;
       if (!leave) {
@@ -266,16 +266,16 @@ export function createLeaveRoutes(db: DB): Router {
       }
 
       const now = nowIso();
-      withTransaction(db, () => {
-        db.prepare(
+      await withTransaction(db, async () => {
+        await db.prepare(
           `UPDATE leave_requests SET status = ?, reviewed_by_user_id = ?, reviewed_at = ?, review_notes = ?, updated_at = ? WHERE id = ?`
         ).run(decision, req.auth!.userId, now, reviewNotes, now, id);
 
-        const emp = db.prepare(`SELECT user_id FROM employees WHERE id = ?`).get(leave.employee_id) as
+        const emp = await db.prepare(`SELECT user_id FROM employees WHERE id = ?`).get(leave.employee_id) as
           | { user_id: number | null }
           | undefined;
         if (emp?.user_id) {
-          notifyUser(db, {
+          await notifyUser(db, {
             userId: emp.user_id,
             category: 'leave',
             title: `Leave Request ${decision === 'approved' ? 'Approved' : 'Rejected'}`,
@@ -284,7 +284,7 @@ export function createLeaveRoutes(db: DB): Router {
           });
         }
 
-        recordAudit(db, {
+        await recordAudit(db, {
           actorUserId: req.auth!.userId,
           action: `LEAVE_${decision.toUpperCase()}`,
           entityType: 'leave_request',
@@ -301,10 +301,10 @@ export function createLeaveRoutes(db: DB): Router {
     }
   });
 
-  router.delete('/:id', requireAuth, requireStrictAdmin, requirePermission('leave', 'delete'), (req, res) => {
+  router.delete('/:id', requireAuth, requireStrictAdmin, requirePermission('leave', 'delete'), async (req, res) => {
     const id = Number(req.params.id);
-    db.prepare(`DELETE FROM leave_requests WHERE id = ?`).run(id);
-    recordAudit(db, {
+    await db.prepare(`DELETE FROM leave_requests WHERE id = ?`).run(id);
+    await recordAudit(db, {
       actorUserId: req.auth!.userId,
       action: 'LEAVE_DELETED',
       entityType: 'leave_request',
@@ -316,7 +316,7 @@ export function createLeaveRoutes(db: DB): Router {
   });
 
   // Holidays (company, public, employee-specific)
-  router.get('/holidays', requireAuth, (req, res) => {
+  router.get('/holidays', requireAuth, async (req, res) => {
     const auth = req.auth!;
     const { year } = req.query;
     const conditions = ['1=1'];
@@ -329,8 +329,8 @@ export function createLeaveRoutes(db: DB): Router {
       conditions.push(`(h.holiday_type IN ('company', 'public') OR h.employee_id = ?)`);
       params.push(auth.employeeId ?? -1);
     }
-    const holidays = db
-      .prepare(
+    const holidays = await db
+        .prepare(
         `SELECT h.*, e.full_name AS employee_name, d.name AS department_name
          FROM holidays h
          LEFT JOIN employees e ON e.id = h.employee_id
@@ -342,7 +342,7 @@ export function createLeaveRoutes(db: DB): Router {
     res.json({ holidays });
   });
 
-  router.post('/holidays', requireAuth, requireAdmin, requirePermission('holidays', 'create'), (req, res, next) => {
+  router.post('/holidays', requireAuth, requireAdmin, requirePermission('holidays', 'create'), async (req, res, next) => {
     try {
       const data = z
         .object({
@@ -354,7 +354,7 @@ export function createLeaveRoutes(db: DB): Router {
           description: z.string().max(500).optional().default(''),
         })
         .parse(req.body);
-      const r = db
+      const r = await db
         .prepare(
           `INSERT INTO holidays (name, holiday_date, holiday_type, employee_id, department_id, description, created_by_user_id, created_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
@@ -369,7 +369,7 @@ export function createLeaveRoutes(db: DB): Router {
           req.auth!.userId,
           nowIso()
         );
-      recordAudit(db, {
+      await recordAudit(db, {
         actorUserId: req.auth!.userId,
         action: 'HOLIDAY_CREATED',
         entityType: 'holiday',
@@ -383,8 +383,8 @@ export function createLeaveRoutes(db: DB): Router {
     }
   });
 
-  router.delete('/holidays/:id', requireAuth, requireStrictAdmin, requirePermission('holidays', 'delete'), (req, res) => {
-    db.prepare(`DELETE FROM holidays WHERE id = ?`).run(Number(req.params.id));
+  router.delete('/holidays/:id', requireAuth, requireStrictAdmin, requirePermission('holidays', 'delete'), async (req, res) => {
+    await db.prepare(`DELETE FROM holidays WHERE id = ?`).run(Number(req.params.id));
     res.json({ ok: true });
   });
 

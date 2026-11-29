@@ -2,7 +2,7 @@ export interface AuthUser {
   userId: number;
   username: string;
   email: string;
-  roleName: 'super_admin' | 'admin' | 'manager' | 'employee' | string;
+  roleName: 'admin' | 'manager' | 'employee' | string;
   roleDisplayName: string;
   employeeId: number | null;
   employeeCode: string | null;

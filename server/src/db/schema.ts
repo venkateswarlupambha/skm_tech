@@ -1,17 +1,17 @@
 export const SCHEMA_SQL = `
 -- 1. Roles
 CREATE TABLE IF NOT EXISTS roles (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id BIGSERIAL PRIMARY KEY,
   name TEXT NOT NULL UNIQUE,
   display_name TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '',
-  is_system INTEGER NOT NULL DEFAULT 1,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  is_system BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TEXT NOT NULL DEFAULT (to_char(NOW() AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'))
 );
 
 -- 2. Permissions
 CREATE TABLE IF NOT EXISTS permissions (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id BIGSERIAL PRIMARY KEY,
   resource TEXT NOT NULL,
   action TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '',
@@ -20,22 +20,22 @@ CREATE TABLE IF NOT EXISTS permissions (
 
 -- 3. Role Permissions
 CREATE TABLE IF NOT EXISTS role_permissions (
-  role_id INTEGER NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
-  permission_id INTEGER NOT NULL REFERENCES permissions(id) ON DELETE CASCADE,
+  role_id BIGINT NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
+  permission_id BIGINT NOT NULL REFERENCES permissions(id) ON DELETE CASCADE,
   PRIMARY KEY (role_id, permission_id)
 );
 
 -- 4. Users (authentication accounts)
 CREATE TABLE IF NOT EXISTS users (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  username TEXT NOT NULL UNIQUE COLLATE NOCASE,
-  email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  id BIGSERIAL PRIMARY KEY,
+  username TEXT NOT NULL UNIQUE,
+  email TEXT NOT NULL UNIQUE,
   password_hash TEXT NOT NULL,
-  role_id INTEGER NOT NULL REFERENCES roles(id),
+  role_id BIGINT NOT NULL REFERENCES roles(id),
   status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive', 'suspended', 'archived')),
   failed_login_attempts INTEGER NOT NULL DEFAULT 0,
   locked_until TEXT,
-  must_change_password INTEGER NOT NULL DEFAULT 0,
+  must_change_password BOOLEAN NOT NULL DEFAULT FALSE,
   last_login_at TEXT,
   last_logout_at TEXT,
   created_at TEXT NOT NULL,
@@ -46,30 +46,30 @@ CREATE INDEX IF NOT EXISTS idx_users_status ON users(status);
 
 -- 5. Departments
 CREATE TABLE IF NOT EXISTS departments (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id BIGSERIAL PRIMARY KEY,
   name TEXT NOT NULL UNIQUE,
   code TEXT NOT NULL UNIQUE,
   description TEXT NOT NULL DEFAULT '',
-  manager_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
-  is_active INTEGER NOT NULL DEFAULT 1,
+  manager_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TEXT NOT NULL
 );
 
 -- 6. Employees
 CREATE TABLE IF NOT EXISTS employees (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  user_id INTEGER UNIQUE REFERENCES users(id) ON DELETE SET NULL,
+  id BIGSERIAL PRIMARY KEY,
+  user_id BIGINT UNIQUE REFERENCES users(id) ON DELETE SET NULL,
   employee_code TEXT NOT NULL UNIQUE,
   full_name TEXT NOT NULL,
-  email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  email TEXT NOT NULL UNIQUE,
   phone TEXT NOT NULL DEFAULT '',
   address TEXT NOT NULL DEFAULT '',
   emergency_contact_name TEXT NOT NULL DEFAULT '',
   emergency_contact_phone TEXT NOT NULL DEFAULT '',
   emergency_contact_relation TEXT NOT NULL DEFAULT '',
-  department_id INTEGER REFERENCES departments(id) ON DELETE SET NULL,
+  department_id BIGINT REFERENCES departments(id) ON DELETE SET NULL,
   job_title TEXT NOT NULL DEFAULT '',
-  manager_employee_id INTEGER REFERENCES employees(id) ON DELETE SET NULL,
+  manager_employee_id BIGINT REFERENCES employees(id) ON DELETE SET NULL,
   employment_type TEXT NOT NULL DEFAULT 'full_time' CHECK (employment_type IN ('full_time', 'part_time', 'contract', 'intern', 'temporary')),
   employment_status TEXT NOT NULL DEFAULT 'active' CHECK (employment_status IN ('active', 'inactive', 'suspended', 'terminated', 'archived')),
   start_date TEXT NOT NULL,
@@ -87,39 +87,39 @@ CREATE INDEX IF NOT EXISTS idx_employees_manager ON employees(manager_employee_i
 
 -- 7. Employment History
 CREATE TABLE IF NOT EXISTS employment_history (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+  id BIGSERIAL PRIMARY KEY,
+  employee_id BIGINT NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
   event_type TEXT NOT NULL CHECK (event_type IN ('hired', 'promoted', 'transferred', 'suspended', 'deactivated', 'terminated', 'archived', 'rehired', 'reactivated', 'updated')),
   effective_date TEXT NOT NULL,
   details TEXT NOT NULL DEFAULT '',
   previous_data_json TEXT,
   new_data_json TEXT,
-  actor_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  actor_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_emp_history_emp ON employment_history(employee_id);
 
 -- 8. Onboarding Checklist Templates
 CREATE TABLE IF NOT EXISTS onboarding_checklist_templates (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id BIGSERIAL PRIMARY KEY,
   title TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '',
   sort_order INTEGER NOT NULL DEFAULT 0,
-  is_required INTEGER NOT NULL DEFAULT 1,
-  is_active INTEGER NOT NULL DEFAULT 1,
+  is_required BOOLEAN NOT NULL DEFAULT TRUE,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TEXT NOT NULL
 );
 
 -- 9. Employee Onboarding Items
 CREATE TABLE IF NOT EXISTS employee_onboarding_items (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
-  template_id INTEGER REFERENCES onboarding_checklist_templates(id) ON DELETE SET NULL,
+  id BIGSERIAL PRIMARY KEY,
+  employee_id BIGINT NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+  template_id BIGINT REFERENCES onboarding_checklist_templates(id) ON DELETE SET NULL,
   title TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '',
-  is_required INTEGER NOT NULL DEFAULT 1,
-  is_completed INTEGER NOT NULL DEFAULT 0,
-  completed_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  is_required BOOLEAN NOT NULL DEFAULT TRUE,
+  is_completed BOOLEAN NOT NULL DEFAULT FALSE,
+  completed_by_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
   completed_at TEXT,
   notes TEXT NOT NULL DEFAULT '',
   sort_order INTEGER NOT NULL DEFAULT 0
@@ -128,13 +128,13 @@ CREATE INDEX IF NOT EXISTS idx_onboarding_emp ON employee_onboarding_items(emplo
 
 -- 10. Sessions
 CREATE TABLE IF NOT EXISTS sessions (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  id BIGSERIAL PRIMARY KEY,
+  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   token_hash TEXT NOT NULL UNIQUE,
   ip_address TEXT NOT NULL DEFAULT '',
   user_agent TEXT NOT NULL DEFAULT '',
   device_info TEXT NOT NULL DEFAULT '',
-  login_event_id INTEGER,
+  login_event_id BIGINT,
   created_at TEXT NOT NULL,
   expires_at TEXT NOT NULL,
   last_activity_at TEXT NOT NULL,
@@ -146,16 +146,16 @@ CREATE INDEX IF NOT EXISTS idx_sessions_token ON sessions(token_hash);
 
 -- 11. Login Events & Authentication Tracking
 CREATE TABLE IF NOT EXISTS login_events (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
-  employee_id INTEGER REFERENCES employees(id) ON DELETE SET NULL,
+  id BIGSERIAL PRIMARY KEY,
+  user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
+  employee_id BIGINT REFERENCES employees(id) ON DELETE SET NULL,
   identifier_attempted TEXT NOT NULL,
   event_type TEXT NOT NULL CHECK (event_type IN ('login_success', 'login_failed', 'logout_manual', 'session_expired', 'session_terminated', 'account_locked', 'account_disabled')),
   auth_method TEXT NOT NULL DEFAULT 'password',
   ip_address TEXT NOT NULL DEFAULT '',
   user_agent TEXT NOT NULL DEFAULT '',
   device_info TEXT NOT NULL DEFAULT '',
-  session_id INTEGER REFERENCES sessions(id) ON DELETE SET NULL,
+  session_id BIGINT REFERENCES sessions(id) ON DELETE SET NULL,
   failure_reason TEXT NOT NULL DEFAULT '',
   login_at TEXT,
   logout_at TEXT,
@@ -169,38 +169,38 @@ CREATE INDEX IF NOT EXISTS idx_login_events_type ON login_events(event_type);
 
 -- 12. Expected Login Rules (separate from attendance)
 CREATE TABLE IF NOT EXISTS expected_login_rules (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id BIGSERIAL PRIMARY KEY,
   name TEXT NOT NULL,
-  department_id INTEGER REFERENCES departments(id) ON DELETE CASCADE,
-  employee_id INTEGER REFERENCES employees(id) ON DELETE CASCADE,
+  department_id BIGINT REFERENCES departments(id) ON DELETE CASCADE,
+  employee_id BIGINT REFERENCES employees(id) ON DELETE CASCADE,
   expected_by_time TEXT NOT NULL DEFAULT '09:30',
-  require_during_shift INTEGER NOT NULL DEFAULT 0,
+  require_during_shift BOOLEAN NOT NULL DEFAULT FALSE,
   days_of_week_json TEXT NOT NULL DEFAULT '[1,2,3,4,5]',
-  is_active INTEGER NOT NULL DEFAULT 1,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TEXT NOT NULL
 );
 
 -- 13. Shift Types
 CREATE TABLE IF NOT EXISTS shift_types (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id BIGSERIAL PRIMARY KEY,
   name TEXT NOT NULL UNIQUE,
   start_time TEXT NOT NULL,
   end_time TEXT NOT NULL,
   break_minutes INTEGER NOT NULL DEFAULT 60,
   color TEXT NOT NULL DEFAULT '#2563eb',
   description TEXT NOT NULL DEFAULT '',
-  is_default INTEGER NOT NULL DEFAULT 0,
-  is_active INTEGER NOT NULL DEFAULT 1,
+  is_default BOOLEAN NOT NULL DEFAULT FALSE,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TEXT NOT NULL
 );
 
 -- 14. Recurring Shift Rules
 CREATE TABLE IF NOT EXISTS recurring_shift_rules (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id BIGSERIAL PRIMARY KEY,
   name TEXT NOT NULL,
-  shift_type_id INTEGER NOT NULL REFERENCES shift_types(id),
-  employee_id INTEGER REFERENCES employees(id) ON DELETE CASCADE,
-  department_id INTEGER REFERENCES departments(id) ON DELETE CASCADE,
+  shift_type_id BIGINT NOT NULL REFERENCES shift_types(id),
+  employee_id BIGINT REFERENCES employees(id) ON DELETE CASCADE,
+  department_id BIGINT REFERENCES departments(id) ON DELETE CASCADE,
   frequency TEXT NOT NULL CHECK (frequency IN ('daily', 'weekly', 'fortnightly', 'monthly', 'custom')),
   interval_value INTEGER NOT NULL DEFAULT 1,
   days_of_week_json TEXT NOT NULL DEFAULT '[1,2,3,4,5]',
@@ -209,17 +209,17 @@ CREATE TABLE IF NOT EXISTS recurring_shift_rules (
   end_date TEXT NOT NULL,
   excluded_dates_json TEXT NOT NULL DEFAULT '[]',
   notes TEXT NOT NULL DEFAULT '',
-  created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_by_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
   created_at TEXT NOT NULL
 );
 
 -- 15. Shift Assignments
 CREATE TABLE IF NOT EXISTS shift_assignments (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
-  department_id INTEGER REFERENCES departments(id) ON DELETE SET NULL,
-  shift_type_id INTEGER NOT NULL REFERENCES shift_types(id),
-  recurring_rule_id INTEGER REFERENCES recurring_shift_rules(id) ON DELETE SET NULL,
+  id BIGSERIAL PRIMARY KEY,
+  employee_id BIGINT NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+  department_id BIGINT REFERENCES departments(id) ON DELETE SET NULL,
+  shift_type_id BIGINT NOT NULL REFERENCES shift_types(id),
+  recurring_rule_id BIGINT REFERENCES recurring_shift_rules(id) ON DELETE SET NULL,
   shift_date TEXT NOT NULL,
   start_time TEXT NOT NULL,
   end_time TEXT NOT NULL,
@@ -227,7 +227,7 @@ CREATE TABLE IF NOT EXISTS shift_assignments (
   status TEXT NOT NULL DEFAULT 'scheduled' CHECK (status IN ('scheduled', 'completed', 'cancelled')),
   notes TEXT NOT NULL DEFAULT '',
   is_override INTEGER NOT NULL DEFAULT 0,
-  created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_by_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -236,8 +236,8 @@ CREATE INDEX IF NOT EXISTS idx_shifts_date ON shift_assignments(shift_date);
 
 -- 16. Employee Availability
 CREATE TABLE IF NOT EXISTS employee_availability (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+  id BIGSERIAL PRIMARY KEY,
+  employee_id BIGINT NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
   day_of_week INTEGER,
   specific_date TEXT,
   is_available INTEGER NOT NULL DEFAULT 1,
@@ -245,7 +245,7 @@ CREATE TABLE IF NOT EXISTS employee_availability (
   preferred_end_time TEXT,
   notes TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
-  reviewed_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  reviewed_by_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
   reviewed_at TEXT,
   created_at TEXT NOT NULL
 );
@@ -253,14 +253,14 @@ CREATE INDEX IF NOT EXISTS idx_availability_emp ON employee_availability(employe
 
 -- 17. Shift Swaps
 CREATE TABLE IF NOT EXISTS shift_swaps (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  requester_employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
-  requester_shift_id INTEGER NOT NULL REFERENCES shift_assignments(id) ON DELETE CASCADE,
-  target_employee_id INTEGER REFERENCES employees(id) ON DELETE SET NULL,
-  target_shift_id INTEGER REFERENCES shift_assignments(id) ON DELETE SET NULL,
+  id BIGSERIAL PRIMARY KEY,
+  requester_employee_id BIGINT NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+  requester_shift_id BIGINT NOT NULL REFERENCES shift_assignments(id) ON DELETE CASCADE,
+  target_employee_id BIGINT REFERENCES employees(id) ON DELETE SET NULL,
+  target_shift_id BIGINT REFERENCES shift_assignments(id) ON DELETE SET NULL,
   reason TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'cancelled')),
-  reviewed_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  reviewed_by_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
   reviewed_at TEXT,
   review_notes TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL
@@ -268,10 +268,10 @@ CREATE TABLE IF NOT EXISTS shift_swaps (
 
 -- 18. Attendance Records
 CREATE TABLE IF NOT EXISTS attendance_records (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+  id BIGSERIAL PRIMARY KEY,
+  employee_id BIGINT NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
   attendance_date TEXT NOT NULL,
-  shift_assignment_id INTEGER REFERENCES shift_assignments(id) ON DELETE SET NULL,
+  shift_assignment_id BIGINT REFERENCES shift_assignments(id) ON DELETE SET NULL,
   clock_in_at TEXT,
   clock_out_at TEXT,
   status TEXT NOT NULL DEFAULT 'clocked_in' CHECK (status IN ('clocked_in', 'on_break', 'clocked_out', 'late', 'early_departure', 'incomplete', 'absent', 'holiday', 'on_leave')),
@@ -291,9 +291,9 @@ CREATE INDEX IF NOT EXISTS idx_att_date ON attendance_records(attendance_date);
 
 -- 19. Attendance Breaks
 CREATE TABLE IF NOT EXISTS attendance_breaks (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  attendance_id INTEGER NOT NULL REFERENCES attendance_records(id) ON DELETE CASCADE,
-  employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+  id BIGSERIAL PRIMARY KEY,
+  attendance_id BIGINT NOT NULL REFERENCES attendance_records(id) ON DELETE CASCADE,
+  employee_id BIGINT NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
   break_start_at TEXT NOT NULL,
   break_end_at TEXT,
   duration_minutes INTEGER NOT NULL DEFAULT 0,
@@ -305,11 +305,11 @@ CREATE INDEX IF NOT EXISTS idx_breaks_att ON attendance_breaks(attendance_id);
 
 -- 20. Attendance Corrections (preserves original record & audit history)
 CREATE TABLE IF NOT EXISTS attendance_corrections (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  attendance_id INTEGER REFERENCES attendance_records(id) ON DELETE CASCADE,
-  employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+  id BIGSERIAL PRIMARY KEY,
+  attendance_id BIGINT REFERENCES attendance_records(id) ON DELETE CASCADE,
+  employee_id BIGINT NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
   attendance_date TEXT NOT NULL,
-  requested_by_user_id INTEGER NOT NULL REFERENCES users(id),
+  requested_by_user_id BIGINT NOT NULL REFERENCES users(id),
   original_clock_in TEXT,
   original_clock_out TEXT,
   original_breaks_json TEXT,
@@ -318,7 +318,7 @@ CREATE TABLE IF NOT EXISTS attendance_corrections (
   proposed_break_minutes INTEGER,
   reason TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
-  reviewed_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  reviewed_by_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
   reviewed_at TEXT,
   review_notes TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL
@@ -326,7 +326,7 @@ CREATE TABLE IF NOT EXISTS attendance_corrections (
 
 -- 21. Timesheet Imports
 CREATE TABLE IF NOT EXISTS timesheet_imports (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id BIGSERIAL PRIMARY KEY,
   filename TEXT NOT NULL,
   stored_path TEXT NOT NULL,
   file_type TEXT NOT NULL,
@@ -338,14 +338,14 @@ CREATE TABLE IF NOT EXISTS timesheet_imports (
   conflict_mode TEXT NOT NULL DEFAULT 'skip' CHECK (conflict_mode IN ('skip', 'update', 'merge')),
   column_mapping_json TEXT NOT NULL DEFAULT '{}',
   status TEXT NOT NULL DEFAULT 'preview' CHECK (status IN ('preview', 'completed', 'failed')),
-  imported_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  imported_by_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
   created_at TEXT NOT NULL
 );
 
 -- 22. Timesheet Import Errors & Warnings
 CREATE TABLE IF NOT EXISTS timesheet_import_errors (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  import_id INTEGER NOT NULL REFERENCES timesheet_imports(id) ON DELETE CASCADE,
+  id BIGSERIAL PRIMARY KEY,
+  import_id BIGINT NOT NULL REFERENCES timesheet_imports(id) ON DELETE CASCADE,
   row_number INTEGER NOT NULL,
   severity TEXT NOT NULL CHECK (severity IN ('error', 'warning')),
   message TEXT NOT NULL,
@@ -354,27 +354,27 @@ CREATE TABLE IF NOT EXISTS timesheet_import_errors (
 
 -- 23. Leave Types
 CREATE TABLE IF NOT EXISTS leave_types (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id BIGSERIAL PRIMARY KEY,
   name TEXT NOT NULL UNIQUE,
   code TEXT NOT NULL UNIQUE,
   default_annual_allowance INTEGER NOT NULL DEFAULT 20,
-  is_paid INTEGER NOT NULL DEFAULT 1,
-  requires_approval INTEGER NOT NULL DEFAULT 1,
-  is_active INTEGER NOT NULL DEFAULT 1,
+  is_paid BOOLEAN NOT NULL DEFAULT TRUE,
+  requires_approval BOOLEAN NOT NULL DEFAULT TRUE,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TEXT NOT NULL
 );
 
 -- 24. Leave Requests
 CREATE TABLE IF NOT EXISTS leave_requests (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
-  leave_type_id INTEGER NOT NULL REFERENCES leave_types(id),
+  id BIGSERIAL PRIMARY KEY,
+  employee_id BIGINT NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+  leave_type_id BIGINT NOT NULL REFERENCES leave_types(id),
   start_date TEXT NOT NULL,
   end_date TEXT NOT NULL,
   total_days REAL NOT NULL,
   reason TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'cancelled')),
-  reviewed_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  reviewed_by_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
   reviewed_at TEXT,
   review_notes TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL,
@@ -385,31 +385,31 @@ CREATE INDEX IF NOT EXISTS idx_leave_dates ON leave_requests(start_date, end_dat
 
 -- 25. Holidays
 CREATE TABLE IF NOT EXISTS holidays (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id BIGSERIAL PRIMARY KEY,
   name TEXT NOT NULL,
   holiday_date TEXT NOT NULL,
   holiday_type TEXT NOT NULL DEFAULT 'company' CHECK (holiday_type IN ('company', 'public', 'employee')),
-  employee_id INTEGER REFERENCES employees(id) ON DELETE CASCADE,
-  department_id INTEGER REFERENCES departments(id) ON DELETE CASCADE,
+  employee_id BIGINT REFERENCES employees(id) ON DELETE CASCADE,
+  department_id BIGINT REFERENCES departments(id) ON DELETE CASCADE,
   description TEXT NOT NULL DEFAULT '',
-  created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_by_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_holidays_date ON holidays(holiday_date);
 
 -- 26. Tasks
 CREATE TABLE IF NOT EXISTS tasks (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id BIGSERIAL PRIMARY KEY,
   title TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '',
   priority TEXT NOT NULL DEFAULT 'medium' CHECK (priority IN ('low', 'medium', 'high', 'urgent')),
   status TEXT NOT NULL DEFAULT 'to_do' CHECK (status IN ('to_do', 'in_progress', 'pending', 'completed', 'overdue', 'cancelled')),
   due_date TEXT,
   reminder_at TEXT,
-  department_id INTEGER REFERENCES departments(id) ON DELETE SET NULL,
+  department_id BIGINT REFERENCES departments(id) ON DELETE SET NULL,
   attachment_path TEXT,
   attachment_name TEXT,
-  created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_by_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -418,17 +418,17 @@ CREATE INDEX IF NOT EXISTS idx_tasks_due ON tasks(due_date);
 
 -- 27. Task Assignments
 CREATE TABLE IF NOT EXISTS task_assignments (
-  task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
-  employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+  task_id BIGINT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  employee_id BIGINT NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
   assigned_at TEXT NOT NULL,
   PRIMARY KEY (task_id, employee_id)
 );
 
 -- 28. Task Comments
 CREATE TABLE IF NOT EXISTS task_comments (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
-  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  id BIGSERIAL PRIMARY KEY,
+  task_id BIGINT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   comment TEXT NOT NULL,
   attachment_path TEXT,
   attachment_name TEXT,
@@ -437,21 +437,21 @@ CREATE TABLE IF NOT EXISTS task_comments (
 
 -- 29. Document Categories
 CREATE TABLE IF NOT EXISTS document_categories (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id BIGSERIAL PRIMARY KEY,
   name TEXT NOT NULL UNIQUE,
   description TEXT NOT NULL DEFAULT '',
   requires_verification INTEGER NOT NULL DEFAULT 0,
-  is_active INTEGER NOT NULL DEFAULT 1,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TEXT NOT NULL
 );
 
 -- 30. Documents
 CREATE TABLE IF NOT EXISTS documents (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id BIGSERIAL PRIMARY KEY,
   title TEXT NOT NULL,
-  category_id INTEGER REFERENCES document_categories(id) ON DELETE SET NULL,
+  category_id BIGINT REFERENCES document_categories(id) ON DELETE SET NULL,
   folder_name TEXT NOT NULL DEFAULT 'General',
-  owner_employee_id INTEGER REFERENCES employees(id) ON DELETE CASCADE,
+  owner_employee_id BIGINT REFERENCES employees(id) ON DELETE CASCADE,
   scope TEXT NOT NULL DEFAULT 'employee' CHECK (scope IN ('company', 'employee', 'supporting', 'policy', 'contract', 'certificate', 'other')),
   original_filename TEXT NOT NULL,
   stored_path TEXT NOT NULL,
@@ -463,10 +463,10 @@ CREATE TABLE IF NOT EXISTS documents (
   is_private INTEGER NOT NULL DEFAULT 1,
   verification_status TEXT NOT NULL DEFAULT 'not_submitted' CHECK (verification_status IN ('not_submitted', 'submitted', 'pending_review', 'verified', 'rejected', 'requires_info', 'expired')),
   verified_at TEXT,
-  verified_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  verified_by_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
   verification_source TEXT NOT NULL DEFAULT '',
   verification_notes TEXT NOT NULL DEFAULT '',
-  uploaded_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  uploaded_by_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -475,14 +475,14 @@ CREATE INDEX IF NOT EXISTS idx_docs_verif ON documents(verification_status);
 
 -- 31. Document Verification History (immutable audit trail)
 CREATE TABLE IF NOT EXISTS document_verification_history (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+  id BIGSERIAL PRIMARY KEY,
+  document_id BIGINT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
   version INTEGER NOT NULL,
   previous_status TEXT NOT NULL,
   new_status TEXT NOT NULL,
   verification_source TEXT NOT NULL DEFAULT '',
   notes TEXT NOT NULL DEFAULT '',
-  verified_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  verified_by_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
   verified_at TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
@@ -490,8 +490,8 @@ CREATE INDEX IF NOT EXISTS idx_doc_verif_hist_doc ON document_verification_histo
 
 -- 32. Payslips
 CREATE TABLE IF NOT EXISTS payslips (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+  id BIGSERIAL PRIMARY KEY,
+  employee_id BIGINT NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
   pay_month INTEGER NOT NULL CHECK (pay_month BETWEEN 1 AND 12),
   pay_year INTEGER NOT NULL CHECK (pay_year BETWEEN 2000 AND 2100),
   title TEXT NOT NULL,
@@ -501,11 +501,11 @@ CREATE TABLE IF NOT EXISTS payslips (
   file_size INTEGER NOT NULL,
   notes TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL DEFAULT 'official' CHECK (status IN ('official', 'employee_submitted', 'reviewed', 'rejected')),
-  is_official INTEGER NOT NULL DEFAULT 1,
+  is_official BOOLEAN NOT NULL DEFAULT TRUE,
   delivery_status TEXT NOT NULL DEFAULT 'assigned' CHECK (delivery_status IN ('assigned', 'viewed', 'downloaded')),
   viewed_at TEXT,
   downloaded_at TEXT,
-  uploaded_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  uploaded_by_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -513,13 +513,13 @@ CREATE INDEX IF NOT EXISTS idx_payslips_emp_period ON payslips(employee_id, pay_
 
 -- 33. Notifications
 CREATE TABLE IF NOT EXISTS notifications (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  id BIGSERIAL PRIMARY KEY,
+  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   category TEXT NOT NULL DEFAULT 'system',
   title TEXT NOT NULL,
   message TEXT NOT NULL,
   link_url TEXT NOT NULL DEFAULT '',
-  is_read INTEGER NOT NULL DEFAULT 0,
+  is_read BOOLEAN NOT NULL DEFAULT FALSE,
   read_at TEXT,
   created_at TEXT NOT NULL
 );
@@ -527,14 +527,14 @@ CREATE INDEX IF NOT EXISTS idx_notif_user_read ON notifications(user_id, is_read
 
 -- 34. Support Tickets
 CREATE TABLE IF NOT EXISTS support_tickets (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id BIGSERIAL PRIMARY KEY,
   ticket_number TEXT NOT NULL UNIQUE,
-  employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+  employee_id BIGINT NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
   category TEXT NOT NULL DEFAULT 'General',
   subject TEXT NOT NULL,
   priority TEXT NOT NULL DEFAULT 'medium' CHECK (priority IN ('low', 'medium', 'high', 'urgent')),
   status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'in_progress', 'waiting_for_employee', 'waiting_for_admin', 'resolved', 'closed')),
-  assigned_to_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  assigned_to_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   resolved_at TEXT
@@ -544,11 +544,11 @@ CREATE INDEX IF NOT EXISTS idx_support_status ON support_tickets(status);
 
 -- 35. Support Messages
 CREATE TABLE IF NOT EXISTS support_messages (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  ticket_id INTEGER NOT NULL REFERENCES support_tickets(id) ON DELETE CASCADE,
-  sender_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  id BIGSERIAL PRIMARY KEY,
+  ticket_id BIGINT NOT NULL REFERENCES support_tickets(id) ON DELETE CASCADE,
+  sender_user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   message TEXT NOT NULL,
-  is_internal_note INTEGER NOT NULL DEFAULT 0,
+  is_internal_note BOOLEAN NOT NULL DEFAULT FALSE,
   attachment_path TEXT,
   attachment_name TEXT,
   created_at TEXT NOT NULL
@@ -556,30 +556,30 @@ CREATE TABLE IF NOT EXISTS support_messages (
 
 -- 36. Announcements
 CREATE TABLE IF NOT EXISTS announcements (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id BIGSERIAL PRIMARY KEY,
   title TEXT NOT NULL,
   content TEXT NOT NULL,
   target_scope TEXT NOT NULL DEFAULT 'all' CHECK (target_scope IN ('all', 'employees', 'departments')),
   target_ids_json TEXT NOT NULL DEFAULT '[]',
   status TEXT NOT NULL DEFAULT 'published' CHECK (status IN ('draft', 'scheduled', 'published', 'archived')),
   publish_at TEXT,
-  created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_by_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
 
 -- 37. Announcement Reads
 CREATE TABLE IF NOT EXISTS announcement_reads (
-  announcement_id INTEGER NOT NULL REFERENCES announcements(id) ON DELETE CASCADE,
-  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  announcement_id BIGINT NOT NULL REFERENCES announcements(id) ON DELETE CASCADE,
+  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   read_at TEXT NOT NULL,
   PRIMARY KEY (announcement_id, user_id)
 );
 
 -- 38. Audit Logs
 CREATE TABLE IF NOT EXISTS audit_logs (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  actor_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  id BIGSERIAL PRIMARY KEY,
+  actor_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
   actor_name TEXT NOT NULL DEFAULT 'System',
   action TEXT NOT NULL,
   entity_type TEXT NOT NULL,
@@ -599,7 +599,7 @@ CREATE INDEX IF NOT EXISTS idx_audit_actor ON audit_logs(actor_user_id);
 CREATE TABLE IF NOT EXISTS app_settings (
   key TEXT PRIMARY KEY,
   value_json TEXT NOT NULL,
-  updated_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  updated_by_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
   updated_at TEXT NOT NULL
 );
 `;

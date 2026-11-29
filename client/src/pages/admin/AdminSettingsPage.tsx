@@ -12,6 +12,9 @@ export function AdminSettingsPage() {
   const [categories, setCategories] = useState<Array<{ id: number; name: string; requires_verification: number }>>([]);
   const [roles, setRoles] = useState<Array<{ id: number; name: string; display_name: string; permissionIds: number[] }>>([]);
   const [permissions, setPermissions] = useState<Array<{ id: number; resource: string; action: string }>>([]);
+  const [selectedRoleId, setSelectedRoleId] = useState<number | null>(null);
+  const [permSearch, setPermSearch] = useState('');
+  const [permSaving, setPermSaving] = useState(false);
 
   const [newDept, setNewDept] = useState({ name: '', code: '' });
   const [newCat, setNewCat] = useState({ name: '', requiresVerification: true });
@@ -33,6 +36,8 @@ export function AdminSettingsPage() {
       setCategories(cRes.categories);
       setRoles(rRes.roles);
       setPermissions(rRes.permissions);
+      const editable = rRes.roles.filter((r) => r.name !== 'admin');
+      setSelectedRoleId((prev) => (prev && editable.some((r) => r.id === prev) ? prev : editable[0]?.id ?? null));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load settings');
     } finally {
@@ -74,15 +79,29 @@ export function AdminSettingsPage() {
     setSuccess(`Database backup created: ${res.filename}`);
   };
 
+  const saveRolePerms = async (roleId: number, permissionIds: number[]) => {
+    setPermSaving(true);
+    try {
+      await apiFetch(`/api/admin/roles/${roleId}/permissions`, {
+        method: 'PUT',
+        body: JSON.stringify({ permissionIds: Array.from(new Set(permissionIds)) }),
+      });
+      await load();
+      setSuccess('Permissions updated.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update permissions');
+    } finally {
+      setPermSaving(false);
+    }
+  };
+
   const toggleRolePerm = async (roleId: number, permId: number, currentIds: number[]) => {
-    const next = currentIds.includes(permId)
-      ? currentIds.filter((id) => id !== permId)
-      : [...currentIds, permId];
-    await apiFetch(`/api/admin/roles/${roleId}/permissions`, {
-      method: 'PUT',
-      body: JSON.stringify({ permissionIds: next }),
-    });
-    await load();
+    const next = currentIds.includes(permId) ? currentIds.filter((id) => id !== permId) : [...currentIds, permId];
+    await saveRolePerms(roleId, next);
+  };
+
+  const setRolePerms = async (roleId: number, next: number[]) => {
+    await saveRolePerms(roleId, next);
   };
 
   if (loading) return <LoadingSpinner />;
@@ -93,7 +112,7 @@ export function AdminSettingsPage() {
         title="System Settings"
         subtitle="Configure company details, timezone, attendance & shift rules, departments, categories, permissions, and backups"
         actions={
-          user?.roleName === 'super_admin' ? (
+          user?.roleName === 'admin' ? (
             <button type="button" onClick={triggerBackup} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold">
               <DatabaseBackup className="w-4 h-4" /> Create DB Backup
             </button>
@@ -239,32 +258,118 @@ export function AdminSettingsPage() {
         </div>
       </div>
 
-      {/* Role Permissions Matrix (Super Admin editable) */}
-      {user?.roleName === 'super_admin' && (
-        <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs">
-          <h3 className="text-sm font-semibold text-slate-900 mb-1">Role-Based Permissions (Super Admin Control)</h3>
-          <p className="text-xs text-slate-500 mb-4">Configure granular view/create/edit/delete/approve/export permissions for Manager and Admin roles.</p>
-          <div className="space-y-4">
-            {roles.filter((r) => r.name !== 'super_admin').map((r) => (
-              <div key={r.id} className="border border-slate-200 rounded-xl p-3">
-                <div className="font-semibold text-xs text-slate-900 mb-2">{r.display_name} ({r.permissionIds.length} permissions)</div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-1.5 text-[11px]">
-                  {permissions.slice(0, 48).map((p) => (
-                    <label key={p.id} className="flex items-center gap-1.5 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={r.permissionIds.includes(p.id)}
-                        onChange={() => toggleRolePerm(r.id, p.id, r.permissionIds)}
-                      />
-                      <span className="truncate">{p.resource}:{p.action}</span>
-                    </label>
-                  ))}
+      {/* Role Permissions Matrix (Admin editable) */}
+      {user?.roleName === 'admin' && (() => {
+        const editableRoles = roles.filter((r) => r.name !== 'admin');
+        const selectedRole = editableRoles.find((r) => r.id === selectedRoleId) || editableRoles[0];
+        const q = permSearch.trim().toLowerCase();
+        const filteredPerms = permissions.filter((p) => !q || p.resource.includes(q) || p.action.includes(q) || `${p.resource}:${p.action}`.includes(q));
+        const byResource = filteredPerms.reduce<Record<string, typeof permissions>>((acc, p) => { (acc[p.resource] ||= []).push(p); return acc; }, {});
+        const coreActions = ['view', 'create', 'edit', 'delete', 'approve', 'export'];
+
+        return (
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 bg-slate-50/70">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900">Role Permissions</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">Simple role-based access control. Select a role, then toggle module actions. Saves instantly.</p>
                 </div>
+                <div className="text-xs text-slate-500">{permSaving ? 'Saving…' : 'Auto-saved'}</div>
               </div>
-            ))}
+              <div className="mt-3 flex flex-wrap gap-2">
+                {editableRoles.map((r) => (
+                  <button
+                    key={r.id}
+                    type="button"
+                    onClick={() => setSelectedRoleId(r.id)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${selectedRole?.id === r.id ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'}`}
+                  >
+                    {r.display_name} <span className={selectedRole?.id === r.id ? 'text-slate-300' : 'text-slate-400'}>({r.permissionIds.length})</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {selectedRole && (
+              <div className="p-5 space-y-4">
+                <div className="flex flex-col sm:flex-row gap-2 sm:items-center sm:justify-between">
+                  <input
+                    value={permSearch}
+                    onChange={(e) => setPermSearch(e.target.value)}
+                    placeholder="Search module or action (e.g. employees, approve)"
+                    className="w-full sm:w-80 px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                  />
+                  <div className="flex gap-2 text-xs">
+                    <button type="button" onClick={() => setRolePerms(selectedRole.id, permissions.map((p) => p.id))} className="px-3 py-2 rounded-lg border border-slate-300 hover:bg-slate-50">Allow all</button>
+                    <button type="button" onClick={() => setRolePerms(selectedRole.id, [])} className="px-3 py-2 rounded-lg border border-slate-300 hover:bg-slate-50">Clear all</button>
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-slate-200 overflow-hidden">
+                  <div className="grid grid-cols-[1.4fr_repeat(6,minmax(52px,72px))_minmax(120px,1fr)] gap-2 px-3 py-2 bg-slate-50 text-[11px] font-semibold text-slate-600 border-b border-slate-200">
+                    <div>Module</div>
+                    {coreActions.map((a) => <div key={a} className="text-center capitalize">{a}</div>)}
+                    <div>Other</div>
+                  </div>
+                  <div className="max-h-[460px] overflow-auto divide-y divide-slate-100">
+                    {Object.entries(byResource).sort(([a], [b]) => a.localeCompare(b)).map(([resource, perms]) => {
+                      const permByAction = new Map(perms.map((p) => [p.action, p]));
+                      const otherPerms = perms.filter((p) => !coreActions.includes(p.action));
+                      const selectedCount = perms.filter((p) => selectedRole.permissionIds.includes(p.id)).length;
+                      const allSelected = selectedCount === perms.length;
+                      return (
+                        <div key={resource} className="grid grid-cols-[1.4fr_repeat(6,minmax(52px,72px))_minmax(120px,1fr)] gap-2 px-3 py-2.5 items-start text-xs">
+                          <div>
+                            <label className="flex items-center gap-2 font-medium text-slate-800">
+                              <input
+                                type="checkbox"
+                                checked={allSelected}
+                                onChange={() => {
+                                  const ids = perms.map((p) => p.id);
+                                  const next = allSelected ? selectedRole.permissionIds.filter((id) => !ids.includes(id)) : [...selectedRole.permissionIds, ...ids];
+                                  setRolePerms(selectedRole.id, next);
+                                }}
+                              />
+                              <span className="capitalize">{resource.replace(/_/g, ' ')}</span>
+                            </label>
+                            <div className="text-[10px] text-slate-400 ml-5">{selectedCount}/{perms.length} allowed</div>
+                          </div>
+                          {coreActions.map((action) => {
+                            const perm = permByAction.get(action);
+                            return (
+                              <div key={action} className="flex justify-center pt-0.5">
+                                {perm ? (
+                                  <input
+                                    type="checkbox"
+                                    checked={selectedRole.permissionIds.includes(perm.id)}
+                                    onChange={() => toggleRolePerm(selectedRole.id, perm.id, selectedRole.permissionIds)}
+                                    aria-label={`${resource} ${action}`}
+                                  />
+                                ) : <span className="text-slate-300">—</span>}
+                              </div>
+                            );
+                          })}
+                          <div className="flex flex-wrap gap-x-3 gap-y-1">
+                            {otherPerms.length === 0 ? <span className="text-slate-300">—</span> : otherPerms.map((p) => (
+                              <label key={p.id} className="inline-flex items-center gap-1.5 text-[11px] text-slate-600">
+                                <input type="checkbox" checked={selectedRole.permissionIds.includes(p.id)} onChange={() => toggleRolePerm(selectedRole.id, p.id, selectedRole.permissionIds)} />
+                                <span className="capitalize">{p.action}</span>
+                              </label>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                    {Object.keys(byResource).length === 0 && <div className="px-3 py-8 text-center text-sm text-slate-500">No permissions match your search.</div>}
+                  </div>
+                </div>
+                <div className="text-[11px] text-slate-500">Tip: use module checkbox to allow/remove all actions in that module. Admin role permissions are locked.</div>
+              </div>
+            )}
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

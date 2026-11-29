@@ -14,9 +14,9 @@ export interface AuditInput {
   ipAddress?: string;
 }
 
-export function recordAudit(db: DB, input: AuditInput): void {
-  const actorName = input.actorName || (input.actorUserId ? resolveActorName(db, input.actorUserId) : 'System');
-  db.prepare(
+export async function recordAudit(db: DB, input: AuditInput): Promise<void> {
+  const actorName = input.actorName || (input.actorUserId ? await resolveActorName(db, input.actorUserId) : 'System');
+  await db.prepare(
     `INSERT INTO audit_logs (
       actor_user_id, actor_name, action, entity_type, entity_id,
       details, previous_value_json, new_value_json, reason, ip_address, created_at
@@ -36,8 +36,8 @@ export function recordAudit(db: DB, input: AuditInput): void {
   );
 }
 
-function resolveActorName(db: DB, userId: number): string {
-  const row = db.prepare(
+async function resolveActorName(db: DB, userId: number): Promise<string> {
+  const row = await db.prepare(
     `SELECT COALESCE(e.full_name, u.username) AS name
      FROM users u
      LEFT JOIN employees e ON e.user_id = u.id

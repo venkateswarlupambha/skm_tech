@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, ArrowLeftRight, CalendarCheck } from 'lucide-react';
+import { ArrowLeftRight, CalendarCheck, ChevronLeft, ChevronRight } from 'lucide-react';
 import { apiFetch } from '../../api/client';
 import { AlertBanner, EmptyState, LoadingSpinner, Modal, PageHeader, StatusBadge } from '../../components/UI';
 
@@ -134,10 +134,13 @@ export function EmployeeRotaPage() {
                   </div>
                 ))}
                 {shifts.map((s) => (
-                  <div key={String(s.id)} className="py-2.5 flex justify-between items-center">
-                    <div>
-                      <div className="font-semibold text-slate-900">{String(s.shift_date)} — {String(s.shift_type_name)}</div>
-                      <div className="text-slate-500">{String(s.start_time)} - {String(s.end_time)} (Break {String(s.break_minutes)}m)</div>
+                  <div key={String(s.id)} className="py-2.5 flex justify-between items-center gap-3">
+                    <div className="flex items-start gap-2 min-w-0">
+                      <span className="w-2.5 h-2.5 rounded-full mt-1 shrink-0" style={{ backgroundColor: String(s.color || (String(s.status) === 'completed' ? '#059669' : String(s.status) === 'cancelled' ? '#64748b' : '#2563eb')) }} />
+                      <div>
+                        <div className="font-semibold text-slate-900">{String(s.shift_date)} — {String(s.shift_type_name)}</div>
+                        <div className="text-slate-500">{String(s.start_time)} - {String(s.end_time)} (Break {String(s.break_minutes)}m)</div>
+                      </div>
                     </div>
                     <StatusBadge status={String(s.status)} />
                   </div>

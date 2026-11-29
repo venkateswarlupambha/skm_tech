@@ -514,14 +514,13 @@ export function AdminEmployeeDetailPage() {
                 <option value="on_hold">On Hold</option>
               </select>
             </div>
-            {user?.roleName === 'super_admin' && (
+            {user?.roleName === 'admin' && (
               <div>
                 <label className="block text-xs font-medium mb-1">Access Role</label>
                 <select value={editForm.roleName || 'employee'} onChange={(e) => setEditForm({ ...editForm, roleName: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white">
                   <option value="employee">Employee</option>
                   <option value="manager">Manager</option>
                   <option value="admin">Admin</option>
-                  <option value="super_admin">Super Admin</option>
                 </select>
               </div>
             )}

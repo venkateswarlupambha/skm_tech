@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, Copy, Plus, Repeat, Trash2, Check, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Copy, Pencil, Plus, Repeat, Trash2, X } from 'lucide-react';
 import { apiFetch } from '../../api/client';
 import { Department, EmployeeRow, ShiftType } from '../../types';
 import { AlertBanner, LoadingSpinner, Modal, PageHeader, StatusBadge } from '../../components/UI';
@@ -21,6 +21,7 @@ export function AdminCalendarPage() {
   const [holidays, setHolidays] = useState<Array<Record<string, unknown>>>([]);
   const [leaves, setLeaves] = useState<Array<Record<string, unknown>>>([]);
   const [swaps, setSwaps] = useState<Array<Record<string, unknown>>>([]);
+  const [availability, setAvailability] = useState<Array<Record<string, unknown>>>([]);
   const [shiftTypes, setShiftTypes] = useState<ShiftType[]>([]);
   const [employees, setEmployees] = useState<EmployeeRow[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
@@ -32,6 +33,20 @@ export function AdminCalendarPage() {
   const [assignModal, setAssignModal] = useState(false);
   const [recurringModal, setRecurringModal] = useState(false);
   const [typeModal, setTypeModal] = useState(false);
+  const [dayModalDate, setDayModalDate] = useState<string | null>(null);
+  const [editModal, setEditModal] = useState(false);
+  const [editShiftId, setEditShiftId] = useState<number | null>(null);
+  const [editForm, setEditForm] = useState({
+    shiftTypeId: '',
+    shiftDate: '',
+    startTime: '',
+    endTime: '',
+    breakMinutes: 60,
+    status: 'scheduled' as 'scheduled' | 'completed' | 'cancelled',
+    notes: '',
+    applyToSeries: false,
+    recurringRuleId: null as number | null,
+  });
 
   const [assignForm, setAssignForm] = useState({
     employeeIds: [] as number[],
@@ -92,7 +107,7 @@ export function AdminCalendarPage() {
       if (deptFilter) qs.set('departmentId', deptFilter);
       if (typeFilter) qs.set('shiftTypeId', typeFilter);
 
-      const [calRes, typesRes, empRes, deptRes, swapRes] = await Promise.all([
+      const [calRes, typesRes, empRes, deptRes, swapRes, availRes] = await Promise.all([
         apiFetch<{ shifts: Array<Record<string, unknown>>; holidays: Array<Record<string, unknown>>; leaves: Array<Record<string, unknown>> }>(
           `/api/shifts/calendar?${qs.toString()}`
         ),
@@ -100,6 +115,7 @@ export function AdminCalendarPage() {
         apiFetch<{ employees: EmployeeRow[] }>('/api/employees'),
         apiFetch<{ departments: Department[] }>('/api/admin/departments'),
         apiFetch<{ swaps: Array<Record<string, unknown>> }>('/api/shifts/swaps'),
+        apiFetch<{ availability: Array<Record<string, unknown>> }>('/api/shifts/availability'),
       ]);
       setShifts(calRes.shifts);
       setHolidays(calRes.holidays);
@@ -108,6 +124,7 @@ export function AdminCalendarPage() {
       setEmployees(empRes.employees);
       setDepartments(deptRes.departments);
       setSwaps(swapRes.swaps);
+      setAvailability(availRes.availability);
       if (!assignForm.shiftTypeId && typesRes.shiftTypes[0]) {
         setAssignForm((f) => ({ ...f, shiftTypeId: String(typesRes.shiftTypes[0].id) }));
         setRecForm((f) => ({ ...f, shiftTypeId: String(typesRes.shiftTypes[0].id) }));
@@ -198,8 +215,74 @@ export function AdminCalendarPage() {
   };
 
   const deleteShift = async (id: number) => {
+    if (!confirm('Delete this shift?')) return;
     await apiFetch(`/api/shifts/${id}`, { method: 'DELETE' });
     await load();
+  };
+
+  const reviewAvailability = async (id: number, status: 'approved' | 'rejected') => {
+    await apiFetch(`/api/shifts/availability/${id}/review`, { method: 'POST', body: JSON.stringify({ status }) });
+    setSuccess(`Availability ${status}.`);
+    await load();
+  };
+
+  const updateShiftStatus = async (id: number, status: 'scheduled' | 'completed' | 'cancelled') => {
+    await apiFetch(`/api/shifts/${id}`, { method: 'PUT', body: JSON.stringify({ status }) });
+    setSuccess(`Shift marked ${status}.`);
+    await load();
+  };
+
+  const openDay = (date: string) => {
+    setSelectedDate(date);
+    setDayModalDate(date);
+  };
+
+  const openAssignForDate = (date: string) => {
+    setAssignForm((f) => ({ ...f, date }));
+    setDayModalDate(null);
+    setAssignModal(true);
+  };
+
+  const openEditShift = (s: Record<string, unknown>) => {
+    setEditShiftId(Number(s.id));
+    setEditForm({
+      shiftTypeId: String(s.shift_type_id),
+      shiftDate: String(s.shift_date),
+      startTime: String(s.start_time),
+      endTime: String(s.end_time),
+      breakMinutes: Number(s.break_minutes ?? 60),
+      status: String(s.status) as 'scheduled' | 'completed' | 'cancelled',
+      notes: String(s.notes || ''),
+      applyToSeries: false,
+      recurringRuleId: s.recurring_rule_id ? Number(s.recurring_rule_id) : null,
+    });
+    setEditModal(true);
+  };
+
+  const handleEditShift = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editShiftId) return;
+    try {
+      await apiFetch(`/api/shifts/${editShiftId}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          shiftTypeId: Number(editForm.shiftTypeId),
+          shiftDate: editForm.shiftDate,
+          startTime: editForm.startTime,
+          endTime: editForm.endTime,
+          breakMinutes: editForm.breakMinutes,
+          status: editForm.status,
+          notes: editForm.notes,
+          applyToSeries: editForm.applyToSeries,
+        }),
+      });
+      setEditModal(false);
+      setEditShiftId(null);
+      setSuccess(editForm.applyToSeries ? 'Recurring shift series updated.' : 'Shift updated.');
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update shift');
+    }
   };
 
   const createShiftType = async (e: React.FormEvent) => {
@@ -229,6 +312,17 @@ export function AdminCalendarPage() {
       });
     }
     return cells;
+  };
+
+  const pendingSwaps = swaps.filter((s) => s.status === 'pending');
+  const pendingAvailability = availability.filter((a) => a.status === 'pending');
+  const selectedDayShifts = dayModalDate ? shifts.filter((s) => s.shift_date === dayModalDate) : [];
+  const selectedDayHolidays = dayModalDate ? holidays.filter((h) => h.holiday_date === dayModalDate) : [];
+  const selectedDayLeaves = dayModalDate ? leaves.filter((l) => String(l.start_date) <= dayModalDate! && String(l.end_date) >= dayModalDate!) : [];
+  const shiftStatusColor = (status: string) => {
+    if (status === 'completed') return '#059669';
+    if (status === 'cancelled') return '#64748b';
+    return '#2563eb';
   };
 
   return (
@@ -339,26 +433,56 @@ export function AdminCalendarPage() {
         </div>
       </div>
 
-      {/* Pending Shift Swaps */}
-      {swaps.some((s) => s.status === 'pending') && (
-        <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 mb-5">
-          <h3 className="text-xs font-semibold text-blue-900 uppercase mb-2">Pending Shift Swap Requests</h3>
-          <div className="space-y-2">
-            {swaps.filter((s) => s.status === 'pending').map((s) => (
-              <div key={String(s.id)} className="bg-white rounded-lg border border-blue-200 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                <div>
-                  <strong>{String(s.requester_name)}</strong> ({String(s.requester_shift_date)} {String(s.requester_start_time)}-{String(s.requester_end_time)})
-                  {s.target_name ? ` ⇄ ${String(s.target_name)}` : ''} — {String(s.reason)}
+      {/* Pending Actions */}
+      {(pendingSwaps.length > 0 || pendingAvailability.length > 0) && (
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 mb-5">
+          <div className="bg-blue-50 border border-blue-200 rounded-xl p-4">
+            <h3 className="text-xs font-semibold text-blue-900 uppercase mb-2">Pending Shift Swaps ({pendingSwaps.length})</h3>
+            <div className="space-y-2 max-h-52 overflow-y-auto">
+              {pendingSwaps.length === 0 ? <p className="text-xs text-blue-700">No pending swaps.</p> : pendingSwaps.map((s) => (
+                <div key={String(s.id)} className="bg-white rounded-lg border border-blue-200 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                  <div>
+                    <strong>{String(s.requester_name)}</strong> ({String(s.requester_shift_date)} {String(s.requester_start_time)}-{String(s.requester_end_time)})
+                    {s.target_name ? ` ⇄ ${String(s.target_name)}` : ''} — {String(s.reason)}
+                  </div>
+                  <div className="flex gap-2 shrink-0">
+                    <button type="button" onClick={() => reviewSwap(Number(s.id), 'approved')} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600 text-white"><Check className="w-3 h-3" /> Approve</button>
+                    <button type="button" onClick={() => reviewSwap(Number(s.id), 'rejected')} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-rose-600 text-white"><X className="w-3 h-3" /> Reject</button>
+                  </div>
                 </div>
-                <div className="flex gap-2">
-                  <button type="button" onClick={() => reviewSwap(Number(s.id), 'approved')} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600 text-white"><Check className="w-3 h-3" /> Approve</button>
-                  <button type="button" onClick={() => reviewSwap(Number(s.id), 'rejected')} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-rose-600 text-white"><X className="w-3 h-3" /> Reject</button>
+              ))}
+            </div>
+          </div>
+          <div className="bg-amber-50 border border-amber-200 rounded-xl p-4">
+            <h3 className="text-xs font-semibold text-amber-900 uppercase mb-2">Pending Availability ({pendingAvailability.length})</h3>
+            <div className="space-y-2 max-h-52 overflow-y-auto">
+              {pendingAvailability.length === 0 ? <p className="text-xs text-amber-700">No pending availability.</p> : pendingAvailability.map((a) => (
+                <div key={String(a.id)} className="bg-white rounded-lg border border-amber-200 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                  <div>
+                    <strong>{String(a.employee_name || a.employee_id)}</strong> — {String(a.specific_date || `Weekday ${String(a.day_of_week)}`)}
+                    <span className={a.is_available ? 'text-emerald-700' : 'text-rose-700'}> ({a.is_available ? 'Available' : 'Unavailable'})</span>
+                    {a.notes ? ` — ${String(a.notes)}` : ''}
+                  </div>
+                  <div className="flex gap-2 shrink-0">
+                    <button type="button" onClick={() => reviewAvailability(Number(a.id), 'approved')} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600 text-white"><Check className="w-3 h-3" /> Approve</button>
+                    <button type="button" onClick={() => reviewAvailability(Number(a.id), 'rejected')} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-rose-600 text-white"><X className="w-3 h-3" /> Reject</button>
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
         </div>
       )}
+
+      <div className="bg-white rounded-xl border border-slate-200 p-3 mb-4 flex flex-wrap gap-3 text-[11px]">
+        <span className="font-semibold text-slate-600">Legend:</span>
+        <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-blue-600" /> Scheduled</span>
+        <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-emerald-600" /> Completed</span>
+        <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-slate-500" /> Cancelled</span>
+        <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-emerald-200 border border-emerald-400" /> Holiday</span>
+        <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-amber-200 border border-amber-400" /> Approved Leave</span>
+        <span className="text-slate-500">Click a day to open details and add/manage shifts.</span>
+      </div>
 
       {loading ? (
         <LoadingSpinner />
@@ -374,34 +498,34 @@ export function AdminCalendarPage() {
               return (
                 <div
                   key={idx}
-                  onClick={() => cell.date && setSelectedDate(cell.date)}
-                  className={`min-h-[100px] p-1.5 text-[11px] cursor-pointer ${
-                    cell.date === selectedDate ? 'bg-blue-50/60' : cell.date ? 'bg-white hover:bg-slate-50/70' : 'bg-slate-50/40'
+                  onClick={() => cell.date && openDay(cell.date)}
+                  className={`min-h-[110px] p-1.5 text-[11px] cursor-pointer transition ${
+                    cell.date === selectedDate ? 'bg-blue-50/60 ring-1 ring-inset ring-blue-200' : cell.date ? 'bg-white hover:bg-slate-50/70' : 'bg-slate-50/40'
                   }`}
                 >
-                  {cell.dayNum && <div className="font-semibold text-slate-700 mb-1">{cell.dayNum}</div>}
+                  {cell.dayNum && (
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="font-semibold text-slate-700">{cell.dayNum}</span>
+                      {cell.date && <span className="text-[10px] text-slate-400">{dayShifts.length} shift{dayShifts.length !== 1 ? 's' : ''}</span>}
+                    </div>
+                  )}
                   {dayHolidays.map((h) => (
                     <div key={`h-${h.id}`} className="px-1.5 py-0.5 mb-0.5 rounded bg-emerald-100 text-emerald-800 truncate font-medium">
                       ★ {String(h.name)}
                     </div>
                   ))}
+                  {cell.date && leaves.some((l) => String(l.start_date) <= cell.date! && String(l.end_date) >= cell.date!) && (
+                    <div className="px-1.5 py-0.5 mb-0.5 rounded bg-amber-100 text-amber-800 truncate font-medium">Leave approved</div>
+                  )}
                   {dayShifts.slice(0, 3).map((s) => (
                     <div
                       key={`s-${s.id}`}
-                      style={{ borderLeftColor: String(s.color || '#2563eb') }}
-                      className="px-1.5 py-0.5 mb-0.5 rounded bg-slate-100 border-l-3 text-slate-800 flex items-center justify-between gap-1"
+                      style={{ borderLeftColor: String(s.color || shiftStatusColor(String(s.status))), backgroundColor: String(s.status) === 'cancelled' ? '#f1f5f9' : undefined }}
+                      className="px-1.5 py-0.5 mb-0.5 rounded bg-slate-100 border-l-[3px] text-slate-800 flex items-center justify-between gap-1"
+                      title={`${String(s.employee_name)} ${String(s.start_time)}-${String(s.end_time)} (${String(s.status)})`}
                     >
                       <span className="truncate">{String(s.employee_name)} ({String(s.start_time)})</span>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          deleteShift(Number(s.id));
-                        }}
-                        className="text-slate-400 hover:text-rose-600 shrink-0"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                      </button>
+                      <span className={`w-2 h-2 rounded-full shrink-0 ${String(s.status) === 'completed' ? 'bg-emerald-500' : String(s.status) === 'cancelled' ? 'bg-slate-400' : 'bg-blue-500'}`} />
                     </div>
                   ))}
                   {dayShifts.length > 3 && <div className="text-[10px] text-blue-600 font-medium">+{dayShifts.length - 3} more</div>}
@@ -434,6 +558,109 @@ export function AdminCalendarPage() {
           </div>
         </div>
       )}
+
+      <Modal open={!!dayModalDate} onClose={() => setDayModalDate(null)} title={dayModalDate ? `Day Details — ${dayModalDate}` : 'Day Details'} maxWidth="max-w-3xl">
+        {dayModalDate && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs text-slate-500">{selectedDayShifts.length} shift(s), {selectedDayHolidays.length} holiday(s), {selectedDayLeaves.length} approved leave(s)</div>
+              <button type="button" onClick={() => openAssignForDate(dayModalDate)} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold">
+                <Plus className="w-3.5 h-3.5" /> Add Shift
+              </button>
+            </div>
+
+            {selectedDayHolidays.length > 0 && (
+              <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-3 text-xs">
+                <div className="font-semibold text-emerald-900 mb-1">Holidays</div>
+                {selectedDayHolidays.map((h) => <div key={`dh-${String(h.id)}`} className="text-emerald-800">★ {String(h.name)} ({String(h.holiday_type)})</div>)}
+              </div>
+            )}
+            {selectedDayLeaves.length > 0 && (
+              <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-xs">
+                <div className="font-semibold text-amber-900 mb-1">Approved Leave</div>
+                {selectedDayLeaves.map((l) => <div key={`dl-${String(l.id)}`} className="text-amber-800">{String(l.employee_name)} — {String(l.leave_type_name)}</div>)}
+              </div>
+            )}
+
+            <div className="space-y-2">
+              {selectedDayShifts.length === 0 ? (
+                <div className="text-sm text-slate-500 border border-dashed border-slate-200 rounded-lg p-4 text-center">No shifts assigned for this day.</div>
+              ) : selectedDayShifts.map((s) => (
+                <div key={String(s.id)} className="border border-slate-200 rounded-lg p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                      <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: String(s.color || shiftStatusColor(String(s.status))) }} />
+                      <span className="truncate">{String(s.employee_name)}</span>
+                      <StatusBadge status={String(s.status)} />
+                    </div>
+                    <div className="text-xs text-slate-500 mt-0.5">
+                      {String(s.shift_type_name)} · {String(s.start_time)}-{String(s.end_time)} · {String(s.department_name || 'No department')}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 shrink-0">
+                    <button type="button" onClick={() => openEditShift(s)} className="px-2.5 py-1 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs inline-flex items-center gap-1"><Pencil className="w-3 h-3" /> Edit</button>
+                    {String(s.status) !== 'completed' && <button type="button" onClick={() => updateShiftStatus(Number(s.id), 'completed')} className="px-2.5 py-1 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs">Complete</button>}
+                    {String(s.status) !== 'cancelled' && <button type="button" onClick={() => updateShiftStatus(Number(s.id), 'cancelled')} className="px-2.5 py-1 rounded bg-slate-100 text-slate-700 border border-slate-200 text-xs">Cancel</button>}
+                    {String(s.status) !== 'scheduled' && <button type="button" onClick={() => updateShiftStatus(Number(s.id), 'scheduled')} className="px-2.5 py-1 rounded bg-blue-50 text-blue-700 border border-blue-200 text-xs">Reopen</button>}
+                    <button type="button" onClick={() => deleteShift(Number(s.id))} className="px-2.5 py-1 rounded bg-rose-50 text-rose-700 border border-rose-200 text-xs inline-flex items-center gap-1"><Trash2 className="w-3 h-3" /> Delete</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      <Modal open={editModal} onClose={() => setEditModal(false)} title="Edit Shift">
+        <form onSubmit={handleEditShift} className="space-y-3">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium mb-1">Shift Type *</label>
+              <select required value={editForm.shiftTypeId} onChange={(e) => setEditForm({ ...editForm, shiftTypeId: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white">
+                {shiftTypes.map((st) => <option key={st.id} value={st.id}>{st.name} ({st.start_time}-{st.end_time})</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">Date *</label>
+              <input type="date" required value={editForm.shiftDate} onChange={(e) => setEditForm({ ...editForm, shiftDate: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" disabled={editForm.applyToSeries} />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">Start Time *</label>
+              <input type="time" required value={editForm.startTime} onChange={(e) => setEditForm({ ...editForm, startTime: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">End Time *</label>
+              <input type="time" required value={editForm.endTime} onChange={(e) => setEditForm({ ...editForm, endTime: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">Break (minutes)</label>
+              <input type="number" min={0} max={240} value={editForm.breakMinutes} onChange={(e) => setEditForm({ ...editForm, breakMinutes: Number(e.target.value) })} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">Status</label>
+              <select value={editForm.status} onChange={(e) => setEditForm({ ...editForm, status: e.target.value as 'scheduled' | 'completed' | 'cancelled' })} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white">
+                <option value="scheduled">Scheduled</option>
+                <option value="completed">Completed</option>
+                <option value="cancelled">Cancelled</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">Notes</label>
+            <textarea rows={2} value={editForm.notes} onChange={(e) => setEditForm({ ...editForm, notes: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+          </div>
+          {editForm.recurringRuleId && (
+            <label className="flex items-center gap-2 text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-lg p-2.5">
+              <input type="checkbox" checked={editForm.applyToSeries} onChange={(e) => setEditForm({ ...editForm, applyToSeries: e.target.checked })} />
+              Apply to this and future shifts in this recurring series
+            </label>
+          )}
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setEditModal(false)} className="px-4 py-2 rounded-lg border border-slate-300 text-sm">Cancel</button>
+            <button type="submit" className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-semibold">Save Changes</button>
+          </div>
+        </form>
+      </Modal>
 
       {/* Assign Shift Modal */}
       <Modal open={assignModal} onClose={() => setAssignModal(false)} title="Assign Shift">

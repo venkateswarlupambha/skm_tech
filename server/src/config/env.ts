@@ -5,7 +5,7 @@ export interface AppConfig {
   port: number;
   nodeEnv: string;
   appOrigin: string;
-  dbPath: string;
+  databaseUrl: string;
   storageDir: string;
   backupDir: string;
   sessionIdleMinutes: number;
@@ -20,11 +20,10 @@ export interface AppConfig {
 
 export function loadConfig(): AppConfig {
   const rootDir = process.cwd();
-  const dbPath = path.resolve(rootDir, process.env.DB_PATH || './data/skm_ems.db');
   const storageDir = path.resolve(rootDir, process.env.STORAGE_DIR || './storage');
   const backupDir = path.resolve(rootDir, process.env.BACKUP_DIR || './backups');
+  const databaseUrl = process.env.DATABASE_URL || process.env.SUPABASE_DB_URL || '';
 
-  fs.mkdirSync(path.dirname(dbPath), { recursive: true });
   fs.mkdirSync(storageDir, { recursive: true });
   fs.mkdirSync(backupDir, { recursive: true });
 
@@ -32,7 +31,7 @@ export function loadConfig(): AppConfig {
     port: Number(process.env.PORT || 4000),
     nodeEnv: process.env.NODE_ENV || 'development',
     appOrigin: process.env.APP_ORIGIN || 'http://localhost:5173',
-    dbPath,
+    databaseUrl,
     storageDir,
     backupDir,
     sessionIdleMinutes: Number(process.env.SESSION_IDLE_MINUTES || 480),

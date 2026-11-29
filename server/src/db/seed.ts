@@ -66,50 +66,44 @@ export const DEFAULT_SETTINGS: Record<string, unknown> = {
   lockout_minutes: 15,
 };
 
-export function seedDatabase(db: DB, config: AppConfig): void {
+export async function seedDatabase(db: DB, config: AppConfig): Promise<void> {
   const ts = nowIso();
 
-  withTransaction(db, () => {
+  await withTransaction(db, async (db) => {
     // 1. Roles
     const rolesData = [
-      { name: 'super_admin', display_name: 'Super Admin', description: 'Full control over system, security, roles, permissions and operations.' },
-      { name: 'admin', display_name: 'Admin', description: 'Full authorised operational management.' },
+      { name: 'admin', display_name: 'Admin', description: 'Full system and operational management.' },
       { name: 'manager', display_name: 'Manager', description: 'Restricted operational access for assigned department/team.' },
       { name: 'employee', display_name: 'Employee', description: 'Access to authorised personal records and self-service portal.' },
     ];
-    const insertRole = db.prepare(
-      `INSERT OR IGNORE INTO roles (name, display_name, description, is_system, created_at) VALUES (?, ?, ?, 1, ?)`
+    const insertRole = await db.prepare(
+      `INSERT INTO roles (name, display_name, description, is_system, created_at) VALUES (?, ?, ?, TRUE, ?) ON CONFLICT (name) DO NOTHING`
     );
     for (const r of rolesData) {
-      insertRole.run(r.name, r.display_name, r.description, ts);
+      await insertRole.run(r.name, r.display_name, r.description, ts);
     }
 
     // 2. Permissions
-    const insertPerm = db.prepare(
-      `INSERT OR IGNORE INTO permissions (resource, action, description) VALUES (?, ?, ?)`
+    const insertPerm = await db.prepare(
+      `INSERT INTO permissions (resource, action, description) VALUES (?, ?, ?) ON CONFLICT (resource, action) DO NOTHING`
     );
     for (const resource of RESOURCES) {
       for (const action of ACTIONS) {
-        insertPerm.run(resource, action, `${action} ${resource}`);
+        await insertPerm.run(resource, action, `${action} ${resource}`);
       }
     }
 
     // 3. Assign role permissions if role_permissions is empty
-    const existingRpCount = (db.prepare(`SELECT COUNT(*) AS cnt FROM role_permissions`).get() as { cnt: number }).cnt;
+    const existingRpCount = (await db.prepare(`SELECT COUNT(*) AS cnt FROM role_permissions`).get() as { cnt: number }).cnt;
     if (existingRpCount === 0) {
-      const roles = db.prepare(`SELECT id, name FROM roles`).all() as { id: number; name: string }[];
-      const perms = db.prepare(`SELECT id, resource, action FROM permissions`).all() as { id: number; resource: string; action: string }[];
-      const insertRp = db.prepare(`INSERT OR IGNORE INTO role_permissions (role_id, permission_id) VALUES (?, ?)`);
+      const roles = await db.prepare(`SELECT id, name FROM roles`).all() as { id: number; name: string }[];
+      const perms = await db.prepare(`SELECT id, resource, action FROM permissions`).all() as { id: number; resource: string; action: string }[];
+      const insertRp = await db.prepare(`INSERT INTO role_permissions (role_id, permission_id) VALUES (?, ?) ON CONFLICT (role_id, permission_id) DO NOTHING`);
 
       for (const role of roles) {
         for (const perm of perms) {
-          if (role.name === 'super_admin') {
-            insertRp.run(role.id, perm.id);
-          } else if (role.name === 'admin') {
-            // Admin has full operational management except deleting roles/permanent system destructive actions if restricted
-            if (!(perm.resource === 'roles' && perm.action === 'delete')) {
-              insertRp.run(role.id, perm.id);
-            }
+          if (role.name === 'admin') {
+            await insertRp.run(role.id, perm.id);
           } else if (role.name === 'manager') {
             const managerResources = new Set([
               'dashboard', 'employees', 'onboarding', 'attendance', 'login_activity',
@@ -118,7 +112,7 @@ export function seedDatabase(db: DB, config: AppConfig): void {
             ]);
             const managerActions = new Set(['view', 'create', 'edit', 'approve', 'reject', 'assign', 'download', 'export']);
             if (managerResources.has(perm.resource) && managerActions.has(perm.action)) {
-              insertRp.run(role.id, perm.id);
+              await insertRp.run(role.id, perm.id);
             }
           } else if (role.name === 'employee') {
             const employeeAllowed: Record<string, string[]> = {
@@ -137,7 +131,7 @@ export function seedDatabase(db: DB, config: AppConfig): void {
               announcements: ['view'],
             };
             if (employeeAllowed[perm.resource]?.includes(perm.action)) {
-              insertRp.run(role.id, perm.id);
+              await insertRp.run(role.id, perm.id);
             }
           }
         }
@@ -152,11 +146,11 @@ export function seedDatabase(db: DB, config: AppConfig): void {
       { name: 'Human Resources', code: 'HR', description: 'People operations, hiring and compliance' },
       { name: 'Finance', code: 'FIN', description: 'Payroll, accounting and finance' },
     ];
-    const insertDept = db.prepare(
-      `INSERT OR IGNORE INTO departments (name, code, description, is_active, created_at) VALUES (?, ?, ?, 1, ?)`
+    const insertDept = await db.prepare(
+      `INSERT INTO departments (name, code, description, is_active, created_at) VALUES (?, ?, ?, TRUE, ?) ON CONFLICT (name) DO NOTHING`
     );
     for (const d of depts) {
-      insertDept.run(d.name, d.code, d.description, ts);
+      await insertDept.run(d.name, d.code, d.description, ts);
     }
 
     // 5. Default Shift Types (General Shift is default)
@@ -167,12 +161,12 @@ export function seedDatabase(db: DB, config: AppConfig): void {
       { name: 'Evening Shift', start: '16:00', end: '00:00', brk: 45, color: '#7c3aed', desc: 'Evening shift ending at midnight', def: 0 },
       { name: 'Night Shift', start: '22:00', end: '06:00', brk: 45, color: '#1e293b', desc: 'Overnight shift crossing midnight', def: 0 },
     ];
-    const insertShiftType = db.prepare(
-      `INSERT OR IGNORE INTO shift_types (name, start_time, end_time, break_minutes, color, description, is_default, is_active, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)`
+    const insertShiftType = await db.prepare(
+      `INSERT INTO shift_types (name, start_time, end_time, break_minutes, color, description, is_default, is_active, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, TRUE, ?) ON CONFLICT (name) DO NOTHING`
     );
     for (const st of shiftTypes) {
-      insertShiftType.run(st.name, st.start, st.end, st.brk, st.color, st.desc, st.def, ts);
+      await insertShiftType.run(st.name, st.start, st.end, st.brk, st.color, st.desc, st.def, ts);
     }
 
     // 6. Default Leave Types
@@ -182,12 +176,12 @@ export function seedDatabase(db: DB, config: AppConfig): void {
       { name: 'Unpaid Leave', code: 'UNPAID', allowance: 30, paid: 0 },
       { name: 'Personal Leave', code: 'PERSONAL', allowance: 5, paid: 1 },
     ];
-    const insertLeaveType = db.prepare(
-      `INSERT OR IGNORE INTO leave_types (name, code, default_annual_allowance, is_paid, requires_approval, is_active, created_at)
-       VALUES (?, ?, ?, ?, 1, 1, ?)`
+    const insertLeaveType = await db.prepare(
+      `INSERT INTO leave_types (name, code, default_annual_allowance, is_paid, requires_approval, is_active, created_at)
+       VALUES (?, ?, ?, ?, TRUE, TRUE, ?) ON CONFLICT (code) DO NOTHING`
     );
     for (const lt of leaveTypes) {
-      insertLeaveType.run(lt.name, lt.code, lt.allowance, lt.paid, ts);
+      await insertLeaveType.run(lt.name, lt.code, lt.allowance, lt.paid, ts);
     }
 
     // 7. Default Document Categories
@@ -200,16 +194,16 @@ export function seedDatabase(db: DB, config: AppConfig): void {
       { name: 'Company Policy', desc: 'Company handbooks and policies', verif: 0 },
       { name: 'Other', desc: 'General employment documents', verif: 0 },
     ];
-    const insertDocCat = db.prepare(
-      `INSERT OR IGNORE INTO document_categories (name, description, requires_verification, is_active, created_at)
-       VALUES (?, ?, ?, 1, ?)`
+    const insertDocCat = await db.prepare(
+      `INSERT INTO document_categories (name, description, requires_verification, is_active, created_at)
+       VALUES (?, ?, ?, TRUE, ?) ON CONFLICT (name) DO NOTHING`
     );
     for (const dc of docCategories) {
-      insertDocCat.run(dc.name, dc.desc, dc.verif, ts);
+      await insertDocCat.run(dc.name, dc.desc, dc.verif, ts);
     }
 
     // 8. Default Onboarding Checklist Templates (only if empty)
-    const templateCnt = (db.prepare(`SELECT COUNT(*) AS cnt FROM onboarding_checklist_templates`).get() as { cnt: number }).cnt;
+    const templateCnt = (await db.prepare(`SELECT COUNT(*) AS cnt FROM onboarding_checklist_templates`).get() as { cnt: number }).cnt;
     if (templateCnt === 0) {
       const checklistItems = [
         'Employee profile completed',
@@ -223,46 +217,46 @@ export function seedDatabase(db: DB, config: AppConfig): void {
         'Tasks assigned',
         'Onboarding completed',
       ];
-      const insertTpl = db.prepare(
+      const insertTpl = await db.prepare(
         `INSERT INTO onboarding_checklist_templates (title, description, sort_order, is_required, is_active, created_at)
-         VALUES (?, '', ?, 1, 1, ?)`
+         VALUES (?, '', ?, TRUE, TRUE, ?)`
       );
-      checklistItems.forEach((title, idx) => {
-        insertTpl.run(title, idx + 1, ts);
-      });
+      for (let idx = 0; idx < checklistItems.length; idx++) { const title = checklistItems[idx];
+        await insertTpl.run(title, idx + 1, ts);
+      }
     }
 
     // 9. Default Application Settings
-    const insertSetting = db.prepare(
-      `INSERT OR IGNORE INTO app_settings (key, value_json, updated_at) VALUES (?, ?, ?)`
+    const insertSetting = await db.prepare(
+      `INSERT INTO app_settings (key, value_json, updated_at) VALUES (?, ?, ?) ON CONFLICT (key) DO NOTHING`
     );
     for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) {
-      insertSetting.run(k, JSON.stringify(v), ts);
+      await insertSetting.run(k, JSON.stringify(v), ts);
     }
 
-    // 10. Initial Super Admin Account (only if no users exist yet)
-    const userCnt = (db.prepare(`SELECT COUNT(*) AS cnt FROM users`).get() as { cnt: number }).cnt;
+    // 10. Initial Admin Account (only if no users exist yet)
+    const userCnt = (await db.prepare(`SELECT COUNT(*) AS cnt FROM users`).get() as { cnt: number }).cnt;
     if (userCnt === 0) {
-      const superRole = db.prepare(`SELECT id FROM roles WHERE name = 'super_admin'`).get() as { id: number };
-      const adminDept = db.prepare(`SELECT id FROM departments WHERE code = 'ADMIN'`).get() as { id: number } | undefined;
+      const adminRole = await db.prepare(`SELECT id FROM roles WHERE name = 'admin'`).get() as { id: number };
+      const adminDept = await db.prepare(`SELECT id FROM departments WHERE code = 'ADMIN'`).get() as { id: number } | undefined;
       const passwordHash = hashPassword(config.seedSuperAdminPassword);
 
-      const userRes = db.prepare(
+      const userRes = await db.prepare(
         `INSERT INTO users (username, email, password_hash, role_id, status, must_change_password, created_at, updated_at)
-         VALUES (?, ?, ?, ?, 'active', 0, ?, ?)`
+         VALUES (?, ?, ?, ?, 'active', FALSE, ?, ?)`
       ).run(
         config.seedSuperAdminUsername,
         config.seedSuperAdminEmail,
         passwordHash,
-        superRole.id,
+        adminRole.id,
         ts,
         ts
       );
       const userId = Number(userRes.lastInsertRowid);
 
-      db.prepare(
+      await db.prepare(
         `INSERT INTO employees (user_id, employee_code, full_name, email, department_id, job_title, employment_type, employment_status, start_date, onboarding_status, verification_status, created_at, updated_at)
-         VALUES (?, 'SKM-0001', 'System Super Admin', ?, ?, 'Super Administrator', 'full_time', 'active', ?, 'completed', 'verified', ?, ?)`
+         VALUES (?, 'SKM-0001', 'System Administrator', ?, ?, 'Administrator', 'full_time', 'active', ?, 'completed', 'verified', ?, ?)`
       ).run(userId, config.seedSuperAdminEmail, adminDept?.id ?? null, ts.slice(0, 10), ts, ts);
     }
   });
@@ -270,13 +264,15 @@ export function seedDatabase(db: DB, config: AppConfig): void {
 
 // Allow running directly via `npm run db:seed`
 if (import.meta.url === `file://${process.argv[1]}`) {
-  import('../config/env.js').then(({ loadConfig }) => {
-    import('./database.js').then(({ createDatabase }) => {
-      const config = loadConfig();
-      const db = createDatabase(config.dbPath);
-      seedDatabase(db, config);
-      console.log(`Database seeded successfully at ${config.dbPath}`);
-      db.close();
-    });
-  });
+  (async () => {
+    const { loadConfig } = await import('../config/env.js');
+    const { createDatabase, initializeDatabase } = await import('./database.js');
+    const config = loadConfig();
+    if (!config.databaseUrl) throw new Error('DATABASE_URL required');
+    const db = createDatabase(config.databaseUrl);
+    await initializeDatabase(db);
+    await seedDatabase(db, config);
+    console.log('Database seeded successfully (Supabase Postgres)');
+    await db.close();
+  })().catch((err) => { console.error(err); process.exit(1); });
 }

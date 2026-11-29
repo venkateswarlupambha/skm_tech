@@ -27,14 +27,14 @@ function getShiftWindowMinutes(dateStr: string, startTime: string, endTime: stri
   return { start: baseDay + s, end: baseDay + e };
 }
 
-function detectShiftConflicts(
+async function detectShiftConflicts(
   db: DB,
   employeeId: number,
   shiftDate: string,
   startTime: string,
   endTime: string,
   excludeShiftId?: number
-): string[] {
+): Promise<string[]> {
   const warnings: string[] = [];
   const window = getShiftWindowMinutes(shiftDate, startTime, endTime);
   if (window.end - window.start <= 0 || window.end - window.start > 24 * 60) {
@@ -43,11 +43,11 @@ function detectShiftConflicts(
 
   const prevDay = addDays(shiftDate, -1);
   const nextDay = addDays(shiftDate, 1);
-  const minRestHours = Number(getSetting(db, 'min_rest_hours_between_shifts', 11));
+  const minRestHours = Number(await getSetting(db, 'min_rest_hours_between_shifts', 11));
   const minRestMins = minRestHours * 60;
 
-  const nearby = db
-    .prepare(
+  const nearby = await db
+        .prepare(
       `SELECT id, shift_date, start_time, end_time FROM shift_assignments
        WHERE employee_id = ? AND shift_date BETWEEN ? AND ? AND status != 'cancelled'
        ${excludeShiftId ? 'AND id != ?' : ''}`
@@ -132,12 +132,12 @@ export function createShiftRoutes(db: DB): Router {
   const router = Router();
 
   // Shift Types
-  router.get('/types', requireAuth, (_req, res) => {
-    const shiftTypes = db.prepare(`SELECT * FROM shift_types WHERE is_active = 1 ORDER BY is_default DESC, name ASC`).all();
+  router.get('/types', requireAuth, async (_req, res) => {
+    const shiftTypes = await db.prepare(`SELECT * FROM shift_types WHERE is_active = TRUE ORDER BY is_default DESC, name ASC`).all();
     res.json({ shiftTypes });
   });
 
-  router.post('/types', requireAuth, requireStrictAdmin, (req, res, next) => {
+  router.post('/types', requireAuth, requireStrictAdmin, async (req, res, next) => {
     try {
       const data = z
         .object({
@@ -149,13 +149,13 @@ export function createShiftRoutes(db: DB): Router {
           description: z.string().max(400).optional().default(''),
         })
         .parse(req.body);
-      const r = db
+      const r = await db
         .prepare(
           `INSERT INTO shift_types (name, start_time, end_time, break_minutes, color, description, is_default, is_active, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, 0, 1, ?)`
+           VALUES (?, ?, ?, ?, ?, ?, FALSE, TRUE, ?)`
         )
         .run(data.name, data.startTime, data.endTime, data.breakMinutes, data.color, data.description, nowIso());
-      recordAudit(db, {
+      await recordAudit(db, {
         actorUserId: req.auth!.userId,
         action: 'SHIFT_TYPE_CREATED',
         entityType: 'shift_type',
@@ -169,7 +169,7 @@ export function createShiftRoutes(db: DB): Router {
     }
   });
 
-  router.put('/types/:id', requireAuth, requireStrictAdmin, (req, res, next) => {
+  router.put('/types/:id', requireAuth, requireStrictAdmin, async (req, res, next) => {
     try {
       const id = Number(req.params.id);
       const data = z
@@ -182,7 +182,7 @@ export function createShiftRoutes(db: DB): Router {
           description: z.string().max(400).optional().default(''),
         })
         .parse(req.body);
-      db.prepare(
+      await db.prepare(
         `UPDATE shift_types SET name = ?, start_time = ?, end_time = ?, break_minutes = ?, color = ?, description = ? WHERE id = ?`
       ).run(data.name, data.startTime, data.endTime, data.breakMinutes, data.color, data.description, id);
       res.json({ ok: true });
@@ -192,7 +192,7 @@ export function createShiftRoutes(db: DB): Router {
   });
 
   // Calendar & Rota endpoint (supports any year/month/week/day — historical, current, future)
-  router.get('/calendar', requireAuth, (req, res) => {
+  router.get('/calendar', requireAuth, async (req, res) => {
     const auth = req.auth!;
     const { startDate, endDate, employeeId, departmentId, shiftTypeId } = req.query;
     if (!startDate || !endDate || typeof startDate !== 'string' || typeof endDate !== 'string') {
@@ -200,7 +200,7 @@ export function createShiftRoutes(db: DB): Router {
       return;
     }
 
-    const scope = getManagedEmployeeScope(db, auth);
+    const scope = await getManagedEmployeeScope(db, auth);
     const conditions = ['sa.shift_date >= ?', 'sa.shift_date <= ?'];
     const params: (string | number)[] = [startDate, endDate];
 
@@ -224,8 +224,8 @@ export function createShiftRoutes(db: DB): Router {
       params.push(Number(shiftTypeId));
     }
 
-    const shifts = db
-      .prepare(
+    const shifts = await db
+        .prepare(
         `SELECT sa.*, st.name AS shift_type_name, st.color,
                 e.full_name AS employee_name, e.employee_code, d.name AS department_name
          FROM shift_assignments sa
@@ -237,8 +237,8 @@ export function createShiftRoutes(db: DB): Router {
       )
       .all(...params);
 
-    const holidays = db
-      .prepare(
+    const holidays = await db
+        .prepare(
         `SELECT h.*, e.full_name AS employee_name
          FROM holidays h
          LEFT JOIN employees e ON e.id = h.employee_id
@@ -256,8 +256,8 @@ export function createShiftRoutes(db: DB): Router {
       leaveConditions.push(`lr.employee_id IN (${scope.length ? scope.join(',') : -1})`);
     }
 
-    const leaves = db
-      .prepare(
+    const leaves = await db
+        .prepare(
         `SELECT lr.*, lt.name AS leave_type_name, e.full_name AS employee_name, e.employee_code
          FROM leave_requests lr
          JOIN leave_types lt ON lt.id = lr.leave_type_id
@@ -270,7 +270,7 @@ export function createShiftRoutes(db: DB): Router {
   });
 
   // Create single shift or bulk assign to employees / department
-  router.post('/assign', requireAuth, requireAdmin, requirePermission('shifts', 'assign'), (req, res, next) => {
+  router.post('/assign', requireAuth, requireAdmin, requirePermission('shifts', 'assign'), async (req, res, next) => {
     try {
       const schema = z.object({
         employeeIds: z.array(z.number().int().positive()).optional(),
@@ -285,7 +285,7 @@ export function createShiftRoutes(db: DB): Router {
       });
       const data = schema.parse(req.body);
 
-      const shiftType = db.prepare(`SELECT * FROM shift_types WHERE id = ?`).get(data.shiftTypeId) as
+      const shiftType = await db.prepare(`SELECT * FROM shift_types WHERE id = ?`).get(data.shiftTypeId) as
         | { id: number; name: string; start_time: string; end_time: string; break_minutes: number }
         | undefined;
       if (!shiftType) {
@@ -300,8 +300,7 @@ export function createShiftRoutes(db: DB): Router {
       let targetEmpIds = data.employeeIds || [];
       if (targetEmpIds.length === 0 && data.departmentId) {
         targetEmpIds = (
-          db
-            .prepare(`SELECT id FROM employees WHERE department_id = ? AND employment_status = 'active'`)
+          await db.prepare(`SELECT id FROM employees WHERE department_id = ? AND employment_status = 'active'`)
             .all(data.departmentId) as { id: number }[]
         ).map((e) => e.id);
       }
@@ -313,7 +312,7 @@ export function createShiftRoutes(db: DB): Router {
       const conflicts: Array<{ employeeId: number; date: string; warnings: string[] }> = [];
       for (const empId of targetEmpIds) {
         for (const d of data.dates) {
-          const w = detectShiftConflicts(db, empId, d, startTime, endTime);
+          const w = await detectShiftConflicts(db, empId, d, startTime, endTime);
           if (w.length > 0) {
             conflicts.push({ employeeId: empId, date: d, warnings: w });
           }
@@ -330,19 +329,19 @@ export function createShiftRoutes(db: DB): Router {
 
       const now = nowIso();
       const createdIds: number[] = [];
-      withTransaction(db, () => {
-        const insert = db.prepare(
+      await withTransaction(db, async () => {
+        const insert = await db.prepare(
           `INSERT INTO shift_assignments (
             employee_id, department_id, shift_type_id, shift_date, start_time, end_time,
             break_minutes, status, notes, created_by_user_id, created_at, updated_at
           ) VALUES (?, ?, ?, ?, ?, ?, ?, 'scheduled', ?, ?, ?, ?)`
         );
         for (const empId of targetEmpIds) {
-          const emp = db.prepare(`SELECT user_id, department_id FROM employees WHERE id = ?`).get(empId) as
+          const emp = await db.prepare(`SELECT user_id, department_id FROM employees WHERE id = ?`).get(empId) as
             | { user_id: number | null; department_id: number | null }
             | undefined;
           for (const d of data.dates) {
-            const r = insert.run(
+            const r = await insert.run(
               empId,
               data.departmentId ?? emp?.department_id ?? null,
               shiftType.id,
@@ -358,7 +357,7 @@ export function createShiftRoutes(db: DB): Router {
             createdIds.push(Number(r.lastInsertRowid));
           }
           if (emp?.user_id) {
-            notifyUser(db, {
+            await notifyUser(db, {
               userId: emp.user_id,
               category: 'shift',
               title: 'New Shift Assigned',
@@ -368,7 +367,7 @@ export function createShiftRoutes(db: DB): Router {
           }
         }
 
-        recordAudit(db, {
+        await recordAudit(db, {
           actorUserId: req.auth!.userId,
           action: 'SHIFTS_ASSIGNED',
           entityType: 'shift_assignment',
@@ -384,7 +383,7 @@ export function createShiftRoutes(db: DB): Router {
   });
 
   // Recurring shift creation (supports daily, weekly, fortnightly, monthly, custom, entire year, multiple years)
-  router.post('/recurring', requireAuth, requireAdmin, requirePermission('shifts', 'assign'), (req, res, next) => {
+  router.post('/recurring', requireAuth, requireAdmin, requirePermission('shifts', 'assign'), async (req, res, next) => {
     try {
       const schema = z.object({
         name: z.string().trim().min(2).max(150),
@@ -401,7 +400,7 @@ export function createShiftRoutes(db: DB): Router {
         notes: z.string().max(500).optional().default(''),
       });
       const data = schema.parse(req.body);
-      const shiftType = db.prepare(`SELECT * FROM shift_types WHERE id = ?`).get(data.shiftTypeId) as
+      const shiftType = await db.prepare(`SELECT * FROM shift_types WHERE id = ?`).get(data.shiftTypeId) as
         | { id: number; name: string; start_time: string; end_time: string; break_minutes: number }
         | undefined;
       if (!shiftType) {
@@ -412,8 +411,7 @@ export function createShiftRoutes(db: DB): Router {
       let targetEmpIds = data.employeeIds || [];
       if (targetEmpIds.length === 0 && data.departmentId) {
         targetEmpIds = (
-          db
-            .prepare(`SELECT id FROM employees WHERE department_id = ? AND employment_status = 'active'`)
+          await db.prepare(`SELECT id FROM employees WHERE department_id = ? AND employment_status = 'active'`)
             .all(data.departmentId) as { id: number }[]
         ).map((e) => e.id);
       }
@@ -436,9 +434,9 @@ export function createShiftRoutes(db: DB): Router {
       let ruleId = 0;
       let createdCount = 0;
 
-      withTransaction(db, () => {
-        const ruleRes = db
-          .prepare(
+      await withTransaction(db, async () => {
+        const ruleRes = await db
+        .prepare(
             `INSERT INTO recurring_shift_rules (
               name, shift_type_id, employee_id, department_id, frequency, interval_value,
               days_of_week_json, day_of_month, start_date, end_date, excluded_dates_json, notes, created_by_user_id, created_at
@@ -462,7 +460,7 @@ export function createShiftRoutes(db: DB): Router {
           );
         ruleId = Number(ruleRes.lastInsertRowid);
 
-        const insertShift = db.prepare(
+        const insertShift = await db.prepare(
           `INSERT INTO shift_assignments (
             employee_id, department_id, shift_type_id, recurring_rule_id, shift_date,
             start_time, end_time, break_minutes, status, notes, created_by_user_id, created_at, updated_at
@@ -470,12 +468,12 @@ export function createShiftRoutes(db: DB): Router {
         );
 
         for (const empId of targetEmpIds) {
-          const emp = db.prepare(`SELECT user_id, department_id FROM employees WHERE id = ?`).get(empId) as
+          const emp = await db.prepare(`SELECT user_id, department_id FROM employees WHERE id = ?`).get(empId) as
             | { user_id: number | null; department_id: number | null }
             | undefined;
           for (const d of dates) {
-            const exists = db
-              .prepare(
+            const exists = await db
+        .prepare(
                 `SELECT 1 FROM shift_assignments WHERE employee_id = ? AND shift_date = ? AND start_time = ? AND status != 'cancelled'`
               )
               .get(empId, d, shiftType.start_time);
@@ -498,7 +496,7 @@ export function createShiftRoutes(db: DB): Router {
             }
           }
           if (emp?.user_id) {
-            notifyUser(db, {
+            await notifyUser(db, {
               userId: emp.user_id,
               category: 'shift',
               title: 'Recurring Rota Assigned',
@@ -508,7 +506,7 @@ export function createShiftRoutes(db: DB): Router {
           }
         }
 
-        recordAudit(db, {
+        await recordAudit(db, {
           actorUserId: req.auth!.userId,
           action: 'RECURRING_SHIFT_CREATED',
           entityType: 'recurring_shift_rule',
@@ -525,7 +523,7 @@ export function createShiftRoutes(db: DB): Router {
   });
 
   // Copy previous week or previous month
-  router.post('/copy-period', requireAuth, requireAdmin, requirePermission('shifts', 'assign'), (req, res, next) => {
+  router.post('/copy-period', requireAuth, requireAdmin, requirePermission('shifts', 'assign'), async (req, res, next) => {
     try {
       const { sourceStartDate, sourceEndDate, targetStartDate, departmentId } = z
         .object({
@@ -541,7 +539,7 @@ export function createShiftRoutes(db: DB): Router {
           86_400_000
       );
 
-      const sourceShifts = db
+      const sourceShifts = await db
         .prepare(
           `SELECT * FROM shift_assignments
            WHERE shift_date BETWEEN ? AND ? AND status != 'cancelled'
@@ -560,8 +558,8 @@ export function createShiftRoutes(db: DB): Router {
 
       const now = nowIso();
       let copied = 0;
-      withTransaction(db, () => {
-        const ins = db.prepare(
+      await withTransaction(db, async () => {
+        const ins = await db.prepare(
           `INSERT INTO shift_assignments (
             employee_id, department_id, shift_type_id, shift_date, start_time, end_time,
             break_minutes, status, notes, created_by_user_id, created_at, updated_at
@@ -569,13 +567,13 @@ export function createShiftRoutes(db: DB): Router {
         );
         for (const s of sourceShifts) {
           const newDate = addDays(s.shift_date, offsetDays);
-          const dup = db
-            .prepare(
+          const dup = await db
+        .prepare(
               `SELECT 1 FROM shift_assignments WHERE employee_id = ? AND shift_date = ? AND start_time = ? AND status != 'cancelled'`
             )
             .get(s.employee_id, newDate, s.start_time);
           if (!dup) {
-            ins.run(
+            await ins.run(
               s.employee_id,
               s.department_id,
               s.shift_type_id,
@@ -591,7 +589,7 @@ export function createShiftRoutes(db: DB): Router {
             copied++;
           }
         }
-        recordAudit(db, {
+        await recordAudit(db, {
           actorUserId: req.auth!.userId,
           action: 'SHIFTS_COPIED_PERIOD',
           entityType: 'shift_assignment',
@@ -607,7 +605,7 @@ export function createShiftRoutes(db: DB): Router {
   });
 
   // Update shift (single occurrence or entire recurring series)
-  router.put('/:id', requireAuth, requireAdmin, requirePermission('shifts', 'edit'), (req, res, next) => {
+  router.put('/:id', requireAuth, requireAdmin, requirePermission('shifts', 'edit'), async (req, res, next) => {
     try {
       const id = Number(req.params.id);
       const data = z
@@ -623,7 +621,7 @@ export function createShiftRoutes(db: DB): Router {
         })
         .parse(req.body);
 
-      const shift = db.prepare(`SELECT * FROM shift_assignments WHERE id = ?`).get(id) as
+      const shift = await db.prepare(`SELECT * FROM shift_assignments WHERE id = ?`).get(id) as
         | {
             id: number;
             employee_id: number;
@@ -641,7 +639,7 @@ export function createShiftRoutes(db: DB): Router {
 
       const now = nowIso();
       if (data.applyToSeries && shift.recurring_rule_id) {
-        db.prepare(
+        await db.prepare(
           `UPDATE shift_assignments
            SET shift_type_id = COALESCE(?, shift_type_id),
                start_time = COALESCE(?, start_time),
@@ -663,7 +661,7 @@ export function createShiftRoutes(db: DB): Router {
           shift.shift_date
         );
       } else {
-        db.prepare(
+        await db.prepare(
           `UPDATE shift_assignments
            SET shift_type_id = COALESCE(?, shift_type_id),
                shift_date = COALESCE(?, shift_date),
@@ -672,7 +670,7 @@ export function createShiftRoutes(db: DB): Router {
                break_minutes = COALESCE(?, break_minutes),
                status = COALESCE(?, status),
                notes = COALESCE(?, notes),
-               is_override = 1,
+               is_override = TRUE,
                updated_at = ?
            WHERE id = ?`
         ).run(
@@ -688,11 +686,11 @@ export function createShiftRoutes(db: DB): Router {
         );
       }
 
-      const emp = db.prepare(`SELECT user_id FROM employees WHERE id = ?`).get(shift.employee_id) as
+      const emp = await db.prepare(`SELECT user_id FROM employees WHERE id = ?`).get(shift.employee_id) as
         | { user_id: number | null }
         | undefined;
       if (emp?.user_id) {
-        notifyUser(db, {
+        await notifyUser(db, {
           userId: emp.user_id,
           category: 'shift',
           title: data.status === 'cancelled' ? 'Shift Cancelled' : 'Shift Updated',
@@ -701,7 +699,7 @@ export function createShiftRoutes(db: DB): Router {
         });
       }
 
-      recordAudit(db, {
+      await recordAudit(db, {
         actorUserId: req.auth!.userId,
         action: 'SHIFT_UPDATED',
         entityType: 'shift_assignment',
@@ -718,10 +716,10 @@ export function createShiftRoutes(db: DB): Router {
   });
 
   // Delete shift (or entire recurring series)
-  router.delete('/:id', requireAuth, requireAdmin, requirePermission('shifts', 'delete'), (req, res) => {
+  router.delete('/:id', requireAuth, requireAdmin, requirePermission('shifts', 'delete'), async (req, res) => {
     const id = Number(req.params.id);
     const series = req.query.series === 'true';
-    const shift = db.prepare(`SELECT * FROM shift_assignments WHERE id = ?`).get(id) as
+    const shift = await db.prepare(`SELECT * FROM shift_assignments WHERE id = ?`).get(id) as
       | { id: number; recurring_rule_id: number | null; employee_id: number; shift_date: string }
       | undefined;
     if (!shift) {
@@ -730,13 +728,13 @@ export function createShiftRoutes(db: DB): Router {
     }
 
     if (series && shift.recurring_rule_id) {
-      db.prepare(`DELETE FROM shift_assignments WHERE recurring_rule_id = ?`).run(shift.recurring_rule_id);
-      db.prepare(`DELETE FROM recurring_shift_rules WHERE id = ?`).run(shift.recurring_rule_id);
+      await db.prepare(`DELETE FROM shift_assignments WHERE recurring_rule_id = ?`).run(shift.recurring_rule_id);
+      await db.prepare(`DELETE FROM recurring_shift_rules WHERE id = ?`).run(shift.recurring_rule_id);
     } else {
-      db.prepare(`DELETE FROM shift_assignments WHERE id = ?`).run(id);
+      await db.prepare(`DELETE FROM shift_assignments WHERE id = ?`).run(id);
     }
 
-    recordAudit(db, {
+    await recordAudit(db, {
       actorUserId: req.auth!.userId,
       action: 'SHIFT_DELETED',
       entityType: 'shift_assignment',
@@ -749,17 +747,17 @@ export function createShiftRoutes(db: DB): Router {
   });
 
   // Availability endpoints
-  router.get('/availability', requireAuth, (req, res) => {
+  router.get('/availability', requireAuth, async (req, res) => {
     const auth = req.auth!;
     if (auth.roleName === 'employee') {
-      const rows = db
+      const rows = await db
         .prepare(`SELECT * FROM employee_availability WHERE employee_id = ? ORDER BY id DESC`)
         .all(auth.employeeId ?? -1);
       res.json({ availability: rows });
       return;
     }
-    const rows = db
-      .prepare(
+    const rows = await db
+        .prepare(
         `SELECT ea.*, e.full_name AS employee_name, e.employee_code
          FROM employee_availability ea
          JOIN employees e ON e.id = ea.employee_id
@@ -769,7 +767,7 @@ export function createShiftRoutes(db: DB): Router {
     res.json({ availability: rows });
   });
 
-  router.post('/availability', requireAuth, (req, res, next) => {
+  router.post('/availability', requireAuth, async (req, res, next) => {
     try {
       const auth = req.auth!;
       if (!auth.employeeId) {
@@ -787,7 +785,7 @@ export function createShiftRoutes(db: DB): Router {
         })
         .parse(req.body);
 
-      const r = db
+      const r = await db
         .prepare(
           `INSERT INTO employee_availability (employee_id, day_of_week, specific_date, is_available, preferred_start_time, preferred_end_time, notes, status, created_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)`
@@ -802,7 +800,7 @@ export function createShiftRoutes(db: DB): Router {
           data.notes,
           nowIso()
         );
-      notifyAdmins(db, {
+      await notifyAdmins(db, {
         category: 'shift',
         title: 'Availability Submitted',
         message: `${auth.fullName} submitted a new availability preference.`,
@@ -814,26 +812,26 @@ export function createShiftRoutes(db: DB): Router {
     }
   });
 
-  router.post('/availability/:id/review', requireAuth, requireAdmin, (req, res, next) => {
+  router.post('/availability/:id/review', requireAuth, requireAdmin, async (req, res, next) => {
     try {
       const id = Number(req.params.id);
       const { status } = z.object({ status: z.enum(['approved', 'rejected']) }).parse(req.body);
-      const row = db.prepare(`SELECT employee_id FROM employee_availability WHERE id = ?`).get(id) as
+      const row = await db.prepare(`SELECT employee_id FROM employee_availability WHERE id = ?`).get(id) as
         | { employee_id: number }
         | undefined;
       if (!row) {
         res.status(404).json({ error: 'Availability entry not found' });
         return;
       }
-      db.prepare(
+      await db.prepare(
         `UPDATE employee_availability SET status = ?, reviewed_by_user_id = ?, reviewed_at = ? WHERE id = ?`
       ).run(status, req.auth!.userId, nowIso(), id);
 
-      const emp = db.prepare(`SELECT user_id FROM employees WHERE id = ?`).get(row.employee_id) as
+      const emp = await db.prepare(`SELECT user_id FROM employees WHERE id = ?`).get(row.employee_id) as
         | { user_id: number | null }
         | undefined;
       if (emp?.user_id) {
-        notifyUser(db, {
+        await notifyUser(db, {
           userId: emp.user_id,
           category: 'shift',
           title: `Availability ${status}`,
@@ -848,13 +846,13 @@ export function createShiftRoutes(db: DB): Router {
   });
 
   // Shift Swap endpoints
-  router.get('/swaps', requireAuth, (req, res) => {
+  router.get('/swaps', requireAuth, async (req, res) => {
     const auth = req.auth!;
     const where = auth.roleName === 'employee' ? 'WHERE ss.requester_employee_id = ? OR ss.target_employee_id = ?' : '';
     const params = auth.roleName === 'employee' ? [auth.employeeId ?? -1, auth.employeeId ?? -1] : [];
 
-    const swaps = db
-      .prepare(
+    const swaps = await db
+        .prepare(
         `SELECT ss.*, req_e.full_name AS requester_name, req_e.employee_code AS requester_code,
                 tgt_e.full_name AS target_name, tgt_e.employee_code AS target_code,
                 rs.shift_date AS requester_shift_date, rs.start_time AS requester_start_time, rs.end_time AS requester_end_time,
@@ -871,7 +869,7 @@ export function createShiftRoutes(db: DB): Router {
     res.json({ swaps });
   });
 
-  router.post('/swaps', requireAuth, (req, res, next) => {
+  router.post('/swaps', requireAuth, async (req, res, next) => {
     try {
       const auth = req.auth!;
       if (!auth.employeeId) {
@@ -887,7 +885,7 @@ export function createShiftRoutes(db: DB): Router {
         })
         .parse(req.body);
 
-      const reqShift = db
+      const reqShift = await db
         .prepare(`SELECT * FROM shift_assignments WHERE id = ? AND employee_id = ?`)
         .get(data.requesterShiftId, auth.employeeId);
       if (!reqShift) {
@@ -895,7 +893,7 @@ export function createShiftRoutes(db: DB): Router {
         return;
       }
 
-      const r = db
+      const r = await db
         .prepare(
           `INSERT INTO shift_swaps (requester_employee_id, requester_shift_id, target_employee_id, target_shift_id, reason, status, created_at)
            VALUES (?, ?, ?, ?, ?, 'pending', ?)`
@@ -909,7 +907,7 @@ export function createShiftRoutes(db: DB): Router {
           nowIso()
         );
 
-      notifyAdmins(db, {
+      await notifyAdmins(db, {
         category: 'shift',
         title: 'Shift Swap Request',
         message: `${auth.fullName} requested a shift swap.`,
@@ -922,7 +920,7 @@ export function createShiftRoutes(db: DB): Router {
     }
   });
 
-  router.post('/swaps/:id/review', requireAuth, requireAdmin, requirePermission('shifts', 'approve'), (req, res, next) => {
+  router.post('/swaps/:id/review', requireAuth, requireAdmin, requirePermission('shifts', 'approve'), async (req, res, next) => {
     try {
       const swapId = Number(req.params.id);
       const { decision, reviewNotes } = z
@@ -932,7 +930,7 @@ export function createShiftRoutes(db: DB): Router {
         })
         .parse(req.body);
 
-      const swap = db.prepare(`SELECT * FROM shift_swaps WHERE id = ?`).get(swapId) as
+      const swap = await db.prepare(`SELECT * FROM shift_swaps WHERE id = ?`).get(swapId) as
         | {
             id: number;
             requester_employee_id: number;
@@ -952,19 +950,19 @@ export function createShiftRoutes(db: DB): Router {
       }
 
       const now = nowIso();
-      withTransaction(db, () => {
-        db.prepare(
+      await withTransaction(db, async () => {
+        await db.prepare(
           `UPDATE shift_swaps SET status = ?, reviewed_by_user_id = ?, reviewed_at = ?, review_notes = ? WHERE id = ?`
         ).run(decision, req.auth!.userId, now, reviewNotes, swapId);
 
         if (decision === 'approved' && swap.target_employee_id) {
-          db.prepare(`UPDATE shift_assignments SET employee_id = ?, is_override = 1, updated_at = ? WHERE id = ?`).run(
+          await db.prepare(`UPDATE shift_assignments SET employee_id = ?, is_override = TRUE, updated_at = ? WHERE id = ?`).run(
             swap.target_employee_id,
             now,
             swap.requester_shift_id
           );
           if (swap.target_shift_id) {
-            db.prepare(`UPDATE shift_assignments SET employee_id = ?, is_override = 1, updated_at = ? WHERE id = ?`).run(
+            await db.prepare(`UPDATE shift_assignments SET employee_id = ?, is_override = TRUE, updated_at = ? WHERE id = ?`).run(
               swap.requester_employee_id,
               now,
               swap.target_shift_id
@@ -974,11 +972,11 @@ export function createShiftRoutes(db: DB): Router {
 
         const empIds = [swap.requester_employee_id, swap.target_employee_id].filter(Boolean) as number[];
         for (const eid of empIds) {
-          const emp = db.prepare(`SELECT user_id FROM employees WHERE id = ?`).get(eid) as
+          const emp = await db.prepare(`SELECT user_id FROM employees WHERE id = ?`).get(eid) as
             | { user_id: number | null }
             | undefined;
           if (emp?.user_id) {
-            notifyUser(db, {
+            await notifyUser(db, {
               userId: emp.user_id,
               category: 'shift',
               title: `Shift Swap ${decision === 'approved' ? 'Approved' : 'Rejected'}`,
@@ -988,7 +986,7 @@ export function createShiftRoutes(db: DB): Router {
           }
         }
 
-        recordAudit(db, {
+        await recordAudit(db, {
           actorUserId: req.auth!.userId,
           action: `SHIFT_SWAP_${decision.toUpperCase()}`,
           entityType: 'shift_swap',
@@ -1006,9 +1004,9 @@ export function createShiftRoutes(db: DB): Router {
   });
 
   // List peers (minimal name + id only) for employee shift swap selection
-  router.get('/swap-peers', requireAuth, (req, res) => {
-    const peers = db
-      .prepare(
+  router.get('/swap-peers', requireAuth, async (req, res) => {
+    const peers = await db
+        .prepare(
         `SELECT id, employee_code, full_name FROM employees
          WHERE employment_status = 'active' AND id != ? ORDER BY full_name ASC`
       )

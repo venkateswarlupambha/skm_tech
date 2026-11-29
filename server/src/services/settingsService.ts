@@ -2,8 +2,8 @@ import { DB } from '../db/database.js';
 import { nowIso } from '../config/timezone.js';
 import { DEFAULT_SETTINGS } from '../db/seed.js';
 
-export function getAllSettings(db: DB): Record<string, unknown> {
-  const rows = db.prepare(`SELECT key, value_json FROM app_settings`).all() as {
+export async function getAllSettings(db: DB): Promise<Record<string, unknown>> {
+  const rows = await db.prepare(`SELECT key, value_json FROM app_settings`).all() as {
     key: string;
     value_json: string;
   }[];
@@ -18,8 +18,8 @@ export function getAllSettings(db: DB): Record<string, unknown> {
   return merged;
 }
 
-export function getSetting<T = unknown>(db: DB, key: string, fallback?: T): T {
-  const row = db.prepare(`SELECT value_json FROM app_settings WHERE key = ?`).get(key) as
+export async function getSetting<T = unknown>(db: DB, key: string, fallback?: T): Promise<T> {
+  const row = await db.prepare(`SELECT value_json FROM app_settings WHERE key = ?`).get(key) as
     | { value_json: string }
     | undefined;
   if (!row) {
@@ -32,17 +32,17 @@ export function getSetting<T = unknown>(db: DB, key: string, fallback?: T): T {
   }
 }
 
-export function getCompanyTimezone(db: DB): string {
-  return String(getSetting(db, 'timezone', 'Europe/London'));
+export async function getCompanyTimezone(db: DB): Promise<string> {
+  return String(await getSetting(db, 'timezone', 'Europe/London'));
 }
 
-export function updateSettings(
+export async function updateSettings(
   db: DB,
   updates: Record<string, unknown>,
   actorUserId: number
-): Record<string, unknown> {
+): Promise<Record<string, unknown>> {
   const ts = nowIso();
-  const upsert = db.prepare(
+  const upsert = await db.prepare(
     `INSERT INTO app_settings (key, value_json, updated_by_user_id, updated_at)
      VALUES (?, ?, ?, ?)
      ON CONFLICT(key) DO UPDATE SET
@@ -51,7 +51,7 @@ export function updateSettings(
        updated_at = excluded.updated_at`
   );
   for (const [key, value] of Object.entries(updates)) {
-    upsert.run(key, JSON.stringify(value), actorUserId, ts);
+    await upsert.run(key, JSON.stringify(value), actorUserId, ts);
   }
-  return getAllSettings(db);
+  return await getAllSettings(db);
 }

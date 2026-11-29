@@ -83,14 +83,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const hasPerm = useCallback(
     (resource: string, action: string) => {
       if (!user) return false;
-      if (user.roleName === 'super_admin') return true;
+      if (user.roleName === 'admin') return true;
       return user.permissions.includes(`${resource}:${action}`) || user.permissions.includes(`${resource}:manage`);
     },
     [user]
   );
 
   const isAdminPortalUser = Boolean(
-    user && (user.roleName === 'super_admin' || user.roleName === 'admin' || user.roleName === 'manager')
+    user && (user.roleName === 'admin' || user.roleName === 'manager')
   );
 
   return (

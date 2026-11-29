@@ -32,7 +32,7 @@ export function createAuthRoutes(db: DB, config: AppConfig): Router {
   const router = Router();
   const loginLimiter = createRateLimiter(25, 15 * 60 * 1000);
 
-  router.post('/login', loginLimiter, (req, res, next) => {
+  router.post('/login', loginLimiter, async (req, res, next) => {
     try {
       const { identifier, password } = loginSchema.parse(req.body);
       const ip = req.ip || '';
@@ -40,11 +40,11 @@ export function createAuthRoutes(db: DB, config: AppConfig): Router {
       const deviceInfo = parseDeviceInfo(ua);
       const now = nowIso();
 
-      const maxFailed = Number(getSetting(db, 'max_failed_logins', config.maxFailedLogins));
-      const lockoutMins = Number(getSetting(db, 'lockout_minutes', config.lockoutMinutes));
-      const idleMinutes = Number(getSetting(db, 'session_idle_minutes', config.sessionIdleMinutes));
+      const maxFailed = Number(await getSetting(db, 'max_failed_logins', config.maxFailedLogins));
+      const lockoutMins = Number(await getSetting(db, 'lockout_minutes', config.lockoutMinutes));
+      const idleMinutes = Number(await getSetting(db, 'session_idle_minutes', config.sessionIdleMinutes));
 
-      const user = db
+      const user = await db
         .prepare(
           `SELECT u.*, r.name AS role_name, r.display_name AS role_display_name,
                   e.id AS employee_id, e.employee_code, e.full_name, e.department_id, e.employment_status
@@ -75,13 +75,13 @@ export function createAuthRoutes(db: DB, config: AppConfig): Router {
         | undefined;
 
       if (!user) {
-        db.prepare(
+        await db.prepare(
           `INSERT INTO login_events (
             identifier_attempted, event_type, auth_method, ip_address, user_agent, device_info, failure_reason, created_at
           ) VALUES (?, 'login_failed', 'password', ?, ?, ?, 'Invalid credentials', ?)`
         ).run(identifier, ip, ua, deviceInfo, now);
 
-        recordAudit(db, {
+        await recordAudit(db, {
           actorName: identifier,
           action: 'LOGIN_FAILED',
           entityType: 'auth',
@@ -93,13 +93,13 @@ export function createAuthRoutes(db: DB, config: AppConfig): Router {
       }
 
       if (user.status !== 'active' || (user.employment_status && user.employment_status !== 'active')) {
-        db.prepare(
+        await db.prepare(
           `INSERT INTO login_events (
             user_id, employee_id, identifier_attempted, event_type, auth_method, ip_address, user_agent, device_info, failure_reason, created_at
           ) VALUES (?, ?, ?, 'account_disabled', 'password', ?, ?, ?, ?, ?)`
         ).run(user.id, user.employee_id, identifier, ip, ua, deviceInfo, `Account status: ${user.status}`, now);
 
-        recordAudit(db, {
+        await recordAudit(db, {
           actorUserId: user.id,
           action: 'LOGIN_BLOCKED_DISABLED',
           entityType: 'user',
@@ -112,7 +112,7 @@ export function createAuthRoutes(db: DB, config: AppConfig): Router {
       }
 
       if (user.locked_until && user.locked_until > now) {
-        db.prepare(
+        await db.prepare(
           `INSERT INTO login_events (
             user_id, employee_id, identifier_attempted, event_type, auth_method, ip_address, user_agent, device_info, failure_reason, created_at
           ) VALUES (?, ?, ?, 'account_locked', 'password', ?, ?, ?, 'Account temporarily locked due to failed logins', ?)`
@@ -130,11 +130,11 @@ export function createAuthRoutes(db: DB, config: AppConfig): Router {
         const shouldLock = nextFailed >= maxFailed;
         const lockedUntil = shouldLock ? addMinutesIso(now, lockoutMins) : null;
 
-        db.prepare(
+        await db.prepare(
           `UPDATE users SET failed_login_attempts = ?, locked_until = ?, updated_at = ? WHERE id = ?`
         ).run(nextFailed, lockedUntil, now, user.id);
 
-        db.prepare(
+        await db.prepare(
           `INSERT INTO login_events (
             user_id, employee_id, identifier_attempted, event_type, auth_method, ip_address, user_agent, device_info, failure_reason, created_at
           ) VALUES (?, ?, ?, ?, 'password', ?, ?, ?, ?, ?)`
@@ -150,7 +150,7 @@ export function createAuthRoutes(db: DB, config: AppConfig): Router {
           now
         );
 
-        recordAudit(db, {
+        await recordAudit(db, {
           actorUserId: user.id,
           action: shouldLock ? 'ACCOUNT_LOCKED' : 'LOGIN_FAILED',
           entityType: 'user',
@@ -174,7 +174,7 @@ export function createAuthRoutes(db: DB, config: AppConfig): Router {
       const tokenHash = hashToken(rawToken);
       const expiresAt = addHoursIso(now, config.sessionMaxHours);
 
-      const sessionRes = db
+      const sessionRes = await db
         .prepare(
           `INSERT INTO sessions (
             user_id, token_hash, ip_address, user_agent, device_info, created_at, expires_at, last_activity_at, termination_reason
@@ -183,7 +183,7 @@ export function createAuthRoutes(db: DB, config: AppConfig): Router {
         .run(user.id, tokenHash, ip, ua, deviceInfo, now, expiresAt, now);
       const sessionId = Number(sessionRes.lastInsertRowid);
 
-      const loginEventRes = db
+      const loginEventRes = await db
         .prepare(
           `INSERT INTO login_events (
             user_id, employee_id, identifier_attempted, event_type, auth_method, ip_address, user_agent, device_info, session_id, login_at, created_at
@@ -192,12 +192,12 @@ export function createAuthRoutes(db: DB, config: AppConfig): Router {
         .run(user.id, user.employee_id, identifier, ip, ua, deviceInfo, sessionId, now, now);
       const loginEventId = Number(loginEventRes.lastInsertRowid);
 
-      db.prepare(`UPDATE sessions SET login_event_id = ? WHERE id = ?`).run(loginEventId, sessionId);
-      db.prepare(
+      await db.prepare(`UPDATE sessions SET login_event_id = ? WHERE id = ?`).run(loginEventId, sessionId);
+      await db.prepare(
         `UPDATE users SET failed_login_attempts = 0, locked_until = NULL, last_login_at = ?, updated_at = ? WHERE id = ?`
       ).run(now, now, user.id);
 
-      recordAudit(db, {
+      await recordAudit(db, {
         actorUserId: user.id,
         action: 'LOGIN_SUCCESS',
         entityType: 'auth',
@@ -206,7 +206,7 @@ export function createAuthRoutes(db: DB, config: AppConfig): Router {
         ipAddress: ip,
       });
 
-      const permRows = db
+      const permRows = await db
         .prepare(
           `SELECT p.resource || ':' || p.action AS perm
            FROM role_permissions rp
@@ -243,11 +243,11 @@ export function createAuthRoutes(db: DB, config: AppConfig): Router {
     }
   });
 
-  router.post('/logout', requireAuth, (req, res, next) => {
+  router.post('/logout', requireAuth, async (req, res, next) => {
     try {
       const auth = req.auth!;
       const now = nowIso();
-      const session = db
+      const session = await db
         .prepare(`SELECT id, created_at, login_event_id, ip_address, user_agent, device_info FROM sessions WHERE id = ?`)
         .get(auth.sessionId) as
         | {
@@ -262,17 +262,17 @@ export function createAuthRoutes(db: DB, config: AppConfig): Router {
 
       if (session) {
         const duration = diffSeconds(session.created_at, now);
-        db.prepare(
+        await db.prepare(
           `UPDATE sessions SET terminated_at = ?, termination_reason = 'manual_logout' WHERE id = ?`
         ).run(now, session.id);
 
         if (session.login_event_id) {
-          db.prepare(
+          await db.prepare(
             `UPDATE login_events SET logout_at = ?, duration_seconds = ? WHERE id = ?`
           ).run(now, duration, session.login_event_id);
         }
 
-        db.prepare(
+        await db.prepare(
           `INSERT INTO login_events (
             user_id, employee_id, identifier_attempted, event_type, auth_method,
             ip_address, user_agent, device_info, session_id, login_at, logout_at, duration_seconds, created_at
@@ -291,13 +291,13 @@ export function createAuthRoutes(db: DB, config: AppConfig): Router {
           now
         );
 
-        db.prepare(`UPDATE users SET last_logout_at = ?, updated_at = ? WHERE id = ?`).run(
+        await db.prepare(`UPDATE users SET last_logout_at = ?, updated_at = ? WHERE id = ?`).run(
           now,
           now,
           auth.userId
         );
 
-        recordAudit(db, {
+        await recordAudit(db, {
           actorUserId: auth.userId,
           action: 'LOGOUT_MANUAL',
           entityType: 'auth',
@@ -314,10 +314,10 @@ export function createAuthRoutes(db: DB, config: AppConfig): Router {
     }
   });
 
-  router.get('/me', requireAuth, (req, res) => {
+  router.get('/me', requireAuth, async (req, res) => {
     const auth = req.auth!;
-    const userRow = db
-      .prepare(`SELECT must_change_password, last_login_at, last_logout_at FROM users WHERE id = ?`)
+    const userRow = await db
+        .prepare(`SELECT must_change_password, last_login_at, last_logout_at FROM users WHERE id = ?`)
       .get(auth.userId) as {
       must_change_password: number;
       last_login_at: string | null;
@@ -325,8 +325,7 @@ export function createAuthRoutes(db: DB, config: AppConfig): Router {
     };
 
     const unreadNotifications = (
-      db
-        .prepare(`SELECT COUNT(*) AS cnt FROM notifications WHERE user_id = ? AND is_read = 0`)
+      await db.prepare(`SELECT COUNT(*) AS cnt FROM notifications WHERE user_id = ? AND is_read = FALSE`)
         .get(auth.userId) as { cnt: number }
     ).cnt;
 
@@ -350,11 +349,11 @@ export function createAuthRoutes(db: DB, config: AppConfig): Router {
     });
   });
 
-  router.post('/change-password', requireAuth, (req, res, next) => {
+  router.post('/change-password', requireAuth, async (req, res, next) => {
     try {
       const auth = req.auth!;
       const { currentPassword, newPassword } = changePasswordSchema.parse(req.body);
-      const user = db.prepare(`SELECT password_hash FROM users WHERE id = ?`).get(auth.userId) as {
+      const user = await db.prepare(`SELECT password_hash FROM users WHERE id = ?`).get(auth.userId) as {
         password_hash: string;
       };
       if (!verifyPassword(currentPassword, user.password_hash)) {
@@ -363,17 +362,17 @@ export function createAuthRoutes(db: DB, config: AppConfig): Router {
       }
       const now = nowIso();
       const newHash = hashPassword(newPassword);
-      db.prepare(
-        `UPDATE users SET password_hash = ?, must_change_password = 0, updated_at = ? WHERE id = ?`
+      await db.prepare(
+        `UPDATE users SET password_hash = ?, must_change_password = FALSE, updated_at = ? WHERE id = ?`
       ).run(newHash, now, auth.userId);
 
       // Terminate other sessions except current
-      db.prepare(
+      await db.prepare(
         `UPDATE sessions SET terminated_at = ?, termination_reason = 'password_reset'
          WHERE user_id = ? AND id != ? AND termination_reason = 'active'`
       ).run(now, auth.userId, auth.sessionId);
 
-      recordAudit(db, {
+      await recordAudit(db, {
         actorUserId: auth.userId,
         action: 'PASSWORD_CHANGED',
         entityType: 'user',

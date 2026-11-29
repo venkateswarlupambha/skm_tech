@@ -13,6 +13,7 @@ import {
   BarChart3,
   RefreshCw,
 } from 'lucide-react';
+import { Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { apiFetch, formatDateTime } from '../../api/client';
 import { LoadingSpinner, PageHeader, StatCard, StatusBadge, AlertBanner } from '../../components/UI';
 
@@ -82,25 +83,64 @@ export function AdminDashboardPage() {
 
   const { metrics, lists, timezone, today } = data;
 
-  const quickActions = [
-    { label: 'Add Employee', icon: UserPlus, to: '/admin/employees?action=add' },
-    { label: 'Hire Employee', icon: UserPlus, to: '/admin/hiring' },
-    { label: 'Upload Document', icon: Upload, to: '/admin/documents' },
-    { label: 'Upload Payslip', icon: Receipt, to: '/admin/payslips' },
-    { label: 'Create Shift', icon: CalendarPlus, to: '/admin/calendar' },
-    { label: 'Import Timesheet', icon: FileSpreadsheet, to: '/admin/timesheets' },
-    { label: 'Assign Task', icon: ClipboardPlus, to: '/admin/tasks' },
-    { label: 'Approve Leave', icon: CheckCircle, to: '/admin/leave' },
-    { label: 'Review Documents', icon: ShieldCheck, to: '/admin/verification' },
-    { label: 'View Login Activity', icon: KeyRound, to: '/admin/login-activity' },
-    { label: 'Generate Report', icon: BarChart3, to: '/admin/reports' },
+  const attendancePie = [
+    { name: 'Clocked In', value: metrics.clockedIn, color: '#059669' },
+    { name: 'Clocked Out', value: metrics.clockedOut, color: '#64748b' },
+    { name: 'Absent', value: metrics.absentToday, color: '#e11d48' },
+    { name: 'On Leave', value: metrics.onLeave, color: '#2563eb' },
+  ].filter((d) => d.value > 0);
+  const opsBar = [
+    { name: 'Late', value: metrics.lateArrivals, fill: '#d97706' },
+    { name: 'Early', value: metrics.earlyDepartures, fill: '#f59e0b' },
+    { name: 'Miss In', value: metrics.missingClockIns, fill: '#fb7185' },
+    { name: 'Miss Out', value: metrics.missingClockOuts, fill: '#ef4444' },
+    { name: 'Pending Leave', value: metrics.pendingLeaveRequests, fill: '#3b82f6' },
+    { name: 'Overdue Tasks', value: metrics.overdueTasks, fill: '#7c3aed' },
+  ];
+
+  const quickActionGroups = [
+    {
+      title: 'People',
+      description: 'Employee setup',
+      items: [
+        { label: 'Add Employee', hint: 'Create a new employee profile', icon: UserPlus, to: '/admin/employees?action=add' },
+        { label: 'Hire Employee', hint: 'Start hiring workflow', icon: UserPlus, to: '/admin/hiring' },
+      ],
+    },
+    {
+      title: 'Schedule & Time',
+      description: 'Rota and timesheets',
+      items: [
+        { label: 'Create Shift', hint: 'Add or manage shifts', icon: CalendarPlus, to: '/admin/calendar' },
+        { label: 'Import Timesheet', hint: 'Upload timesheet data', icon: FileSpreadsheet, to: '/admin/timesheets' },
+      ],
+    },
+    {
+      title: 'Approvals',
+      description: 'Review pending items',
+      items: [
+        { label: 'Approve Leave', hint: 'Review leave requests', icon: CheckCircle, to: '/admin/leave' },
+        { label: 'Review Documents', hint: 'Verify employee documents', icon: ShieldCheck, to: '/admin/verification' },
+      ],
+    },
+    {
+      title: 'Files & Reports',
+      description: 'Documents, pay, and insights',
+      items: [
+        { label: 'Upload Document', hint: 'Store an employee document', icon: Upload, to: '/admin/documents' },
+        { label: 'Upload Payslip', hint: 'Publish a payslip', icon: Receipt, to: '/admin/payslips' },
+        { label: 'Assign Task', hint: 'Create or assign work', icon: ClipboardPlus, to: '/admin/tasks' },
+        { label: 'Generate Report', hint: 'View and export reports', icon: BarChart3, to: '/admin/reports' },
+        { label: 'Login Activity', hint: 'Check sign-in history', icon: KeyRound, to: '/admin/login-activity' },
+      ],
+    },
   ];
 
   return (
     <div>
       <PageHeader
-        title="Operational Dashboard"
-        subtitle={`Real-time company overview for ${today} (${timezone})`}
+        title="Dashboard"
+        subtitle={`Today: ${today} • Timezone: ${timezone}`}
         actions={
           <button
             type="button"
@@ -113,52 +153,161 @@ export function AdminDashboardPage() {
         }
       />
 
-      {/* Quick Actions */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 mb-6 shadow-xs">
-        <h2 className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-3">Quick Actions</h2>
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2">
-          {quickActions.map((qa) => {
-            const Icon = qa.icon;
-            return (
-              <button
-                key={qa.label}
-                type="button"
-                onClick={() => navigate(qa.to)}
-                className="flex items-center gap-2 px-3 py-2.5 rounded-lg border border-slate-200 bg-slate-50/70 hover:bg-blue-50 hover:border-blue-200 hover:text-blue-700 text-slate-700 text-xs font-medium transition text-left"
-              >
-                <Icon className="w-4 h-4 shrink-0 text-blue-600" />
-                <span className="truncate">{qa.label}</span>
-              </button>
-            );
-          })}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-6">
+        <div className="bg-white rounded-xl border border-slate-200 p-4">
+          <div className="text-xs text-slate-500">Needs Attention</div>
+          <div className="text-2xl font-bold text-slate-900 mt-1">{metrics.pendingLeaveRequests + metrics.pendingDocVerification + metrics.pendingSupportMessages + metrics.overdueTasks}</div>
+          <div className="text-xs text-slate-500 mt-1">Leave, docs, support, overdue tasks</div>
+        </div>
+        <div className="bg-white rounded-xl border border-slate-200 p-4">
+          <div className="text-xs text-slate-500">Attendance Today</div>
+          <div className="text-2xl font-bold text-slate-900 mt-1">{metrics.clockedIn} in / {metrics.absentToday} absent</div>
+          <div className="text-xs text-slate-500 mt-1">Scheduled: {metrics.scheduledToday} • On leave: {metrics.onLeave}</div>
+        </div>
+        <div className="bg-white rounded-xl border border-slate-200 p-4">
+          <div className="text-xs text-slate-500">Workforce</div>
+          <div className="text-2xl font-bold text-slate-900 mt-1">{metrics.activeEmployees} active</div>
+          <div className="text-xs text-slate-500 mt-1">Total: {metrics.totalEmployees} • New hires (30d): {metrics.newHires}</div>
         </div>
       </div>
 
-      {/* Workforce & Attendance Metrics */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 mb-6">
-        <StatCard label="Total Employees" value={metrics.totalEmployees} onClick={() => navigate('/admin/employees')} />
-        <StatCard label="Active Employees" value={metrics.activeEmployees} tone="emerald" onClick={() => navigate('/admin/employees')} />
-        <StatCard label="Inactive / Archived" value={metrics.inactiveEmployees} tone="slate" />
-        <StatCard label="New Hires (30d)" value={metrics.newHires} tone="blue" onClick={() => navigate('/admin/hiring')} />
-        <StatCard label="Scheduled Today" value={metrics.scheduledToday} tone="indigo" onClick={() => navigate('/admin/calendar')} />
+      {/* Quick Actions */}
+      <div className="bg-white rounded-xl border border-slate-200 p-4 mb-6 shadow-xs">
+        <div className="mb-4">
+          <h2 className="text-sm font-semibold text-slate-900">Quick Actions</h2>
+          <p className="text-xs text-slate-500">Pick a task below. Buttons are grouped so it’s easy to find.</p>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+          {quickActionGroups.map((group) => (
+            <div key={group.title} className="rounded-xl border border-slate-200 bg-slate-50/50 p-3">
+              <div className="mb-2">
+                <div className="text-xs font-semibold text-slate-800">{group.title}</div>
+                <div className="text-[11px] text-slate-500">{group.description}</div>
+              </div>
+              <div className="space-y-2">
+                {group.items.map((qa) => {
+                  const Icon = qa.icon;
+                  return (
+                    <button
+                      key={qa.label}
+                      type="button"
+                      onClick={() => navigate(qa.to)}
+                      className="w-full flex items-start gap-2.5 px-3 py-2.5 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-200 text-left transition"
+                    >
+                      <span className="mt-0.5 p-1.5 rounded-md bg-blue-50 text-blue-600"><Icon className="w-3.5 h-3.5" /></span>
+                      <span className="min-w-0">
+                        <span className="block text-xs font-medium text-slate-800">{qa.label}</span>
+                        <span className="block text-[11px] text-slate-500 leading-snug">{qa.hint}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
 
-        <StatCard label="Clocked In Now" value={metrics.clockedIn} tone="emerald" onClick={() => navigate('/admin/attendance')} />
-        <StatCard label="Clocked Out Today" value={metrics.clockedOut} tone="slate" onClick={() => navigate('/admin/attendance')} />
-        <StatCard label="Absent (Rule-Based)" value={metrics.absentToday} tone={metrics.absentToday > 0 ? 'rose' : 'slate'} />
-        <StatCard label="Late Arrivals" value={metrics.lateArrivals} tone={metrics.lateArrivals > 0 ? 'amber' : 'slate'} />
-        <StatCard label="Early Departures" value={metrics.earlyDepartures} tone={metrics.earlyDepartures > 0 ? 'amber' : 'slate'} />
+      {/* Visual Analytics */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-6">
+        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
+          <h3 className="text-sm font-semibold text-slate-900 mb-1">Who’s In Today</h3>
+          <p className="text-xs text-slate-500 mb-3">Simple view of attendance status for today</p>
+          <div className="h-64">
+            {attendancePie.length === 0 ? <div className="h-full flex items-center justify-center text-sm text-slate-500">No attendance data yet.</div> : (
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie data={attendancePie} dataKey="value" nameKey="name" innerRadius={58} outerRadius={90} paddingAngle={2} label>
+                    {attendancePie.map((entry) => <Cell key={entry.name} fill={entry.color} />)}
+                  </Pie>
+                  <Tooltip />
+                  <Legend />
+                </PieChart>
+              </ResponsiveContainer>
+            )}
+          </div>
+        </div>
+        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
+          <h3 className="text-sm font-semibold text-slate-900 mb-1">What Needs Attention</h3>
+          <p className="text-xs text-slate-500 mb-3">Higher bars mean more items to review</p>
+          <div className="h-64">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={opsBar} margin={{ top: 8, right: 8, left: -20, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                <XAxis dataKey="name" tick={{ fontSize: 11 }} />
+                <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+                <Tooltip />
+                <Bar dataKey="value" radius={[6, 6, 0, 0]}>
+                  {opsBar.map((entry) => <Cell key={entry.name} fill={entry.fill} />)}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      </div>
 
-        <StatCard label="Missing Clock-Ins" value={metrics.missingClockIns} tone={metrics.missingClockIns > 0 ? 'amber' : 'slate'} />
-        <StatCard label="Missing Clock-Outs" value={metrics.missingClockOuts} tone={metrics.missingClockOuts > 0 ? 'rose' : 'slate'} />
-        <StatCard label="Employees On Leave" value={metrics.onLeave} tone="blue" onClick={() => navigate('/admin/leave')} />
-        <StatCard label="Pending Leave" value={metrics.pendingLeaveRequests} tone={metrics.pendingLeaveRequests > 0 ? 'amber' : 'slate'} onClick={() => navigate('/admin/leave')} />
-        <StatCard label="Pending Verification" value={metrics.pendingDocVerification} tone={metrics.pendingDocVerification > 0 ? 'amber' : 'slate'} onClick={() => navigate('/admin/verification')} />
-
-        <StatCard label="Open Support Tickets" value={metrics.pendingSupportMessages} tone={metrics.pendingSupportMessages > 0 ? 'blue' : 'slate'} onClick={() => navigate('/admin/support')} />
-        <StatCard label="Pending Tasks" value={metrics.pendingTasks} tone="indigo" onClick={() => navigate('/admin/tasks')} />
-        <StatCard label="Overdue Tasks" value={metrics.overdueTasks} tone={metrics.overdueTasks > 0 ? 'rose' : 'slate'} onClick={() => navigate('/admin/tasks')} />
-        <StatCard label="Failed Logins (24h)" value={metrics.failedLoginAttempts24h} tone={metrics.failedLoginAttempts24h > 0 ? 'rose' : 'slate'} onClick={() => navigate('/admin/login-activity')} />
-        <StatCard label="Upcoming Holidays" value={lists.upcomingHolidays.length} tone="emerald" onClick={() => navigate('/admin/leave')} />
+      <div className="mb-6 bg-white rounded-xl border border-slate-200 shadow-xs p-4">
+        <div className="flex items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">Detailed Metrics</h2>
+            <p className="text-xs text-slate-500">All key numbers, grouped by area</p>
+          </div>
+          <button type="button" onClick={() => navigate('/admin/reports')} className="text-xs text-blue-600 font-medium hover:underline">Open Reports</button>
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          {[
+            {
+              title: 'People',
+              items: [
+                { label: 'Total Employees', value: metrics.totalEmployees, tone: metrics.totalEmployees > 0 ? 'text-slate-900' : 'text-slate-500', to: '/admin/employees' },
+                { label: 'Active', value: metrics.activeEmployees, tone: 'text-emerald-700', to: '/admin/employees' },
+                { label: 'Inactive / Archived', value: metrics.inactiveEmployees, tone: 'text-slate-600' },
+                { label: 'New Hires (30d)', value: metrics.newHires, tone: 'text-blue-700', to: '/admin/hiring' },
+              ],
+            },
+            {
+              title: 'Attendance',
+              items: [
+                { label: 'Scheduled Today', value: metrics.scheduledToday, tone: 'text-indigo-700', to: '/admin/calendar' },
+                { label: 'Clocked In Now', value: metrics.clockedIn, tone: 'text-emerald-700', to: '/admin/attendance' },
+                { label: 'Clocked Out Today', value: metrics.clockedOut, tone: 'text-slate-700', to: '/admin/attendance' },
+                { label: 'Absent', value: metrics.absentToday, tone: metrics.absentToday > 0 ? 'text-rose-700' : 'text-slate-600' },
+                { label: 'Late Arrivals', value: metrics.lateArrivals, tone: metrics.lateArrivals > 0 ? 'text-amber-700' : 'text-slate-600' },
+                { label: 'Missing Clock-Outs', value: metrics.missingClockOuts, tone: metrics.missingClockOuts > 0 ? 'text-rose-700' : 'text-slate-600' },
+              ],
+            },
+            {
+              title: 'Approvals & Risk',
+              items: [
+                { label: 'Pending Leave', value: metrics.pendingLeaveRequests, tone: metrics.pendingLeaveRequests > 0 ? 'text-amber-700' : 'text-slate-600', to: '/admin/leave' },
+                { label: 'Pending Verification', value: metrics.pendingDocVerification, tone: metrics.pendingDocVerification > 0 ? 'text-amber-700' : 'text-slate-600', to: '/admin/verification' },
+                { label: 'Open Support', value: metrics.pendingSupportMessages, tone: metrics.pendingSupportMessages > 0 ? 'text-blue-700' : 'text-slate-600', to: '/admin/support' },
+                { label: 'Overdue Tasks', value: metrics.overdueTasks, tone: metrics.overdueTasks > 0 ? 'text-rose-700' : 'text-slate-600', to: '/admin/tasks' },
+                { label: 'Failed Logins (24h)', value: metrics.failedLoginAttempts24h, tone: metrics.failedLoginAttempts24h > 0 ? 'text-rose-700' : 'text-slate-600', to: '/admin/login-activity' },
+              ],
+            },
+          ].map((group) => (
+            <div key={group.title} className="rounded-xl border border-slate-200 bg-slate-50/40 p-3">
+              <div className="text-xs font-semibold text-slate-700 mb-2">{group.title}</div>
+              <div className="space-y-1.5">
+                {group.items.map((item) => {
+                  const Row: any = item.to ? 'button' : 'div';
+                  return (
+                    <Row
+                      key={item.label}
+                      type={item.to ? 'button' : undefined}
+                      onClick={item.to ? () => navigate(item.to) : undefined}
+                      className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs ${item.to ? 'hover:bg-white cursor-pointer' : ''}`}
+                    >
+                      <span className="text-slate-600">{item.label}</span>
+                      <span className={`font-semibold ${item.tone}`}>{item.value}</span>
+                    </Row>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
 
       {/* Operational Feeds */}

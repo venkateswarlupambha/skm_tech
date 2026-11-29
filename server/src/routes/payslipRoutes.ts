@@ -23,7 +23,7 @@ export function createPayslipRoutes(db: DB, config: AppConfig): Router {
   const uploadPayslip = createUploadMiddleware(config.storageDir, 'payslips', 15 * 1024 * 1024);
 
   // Employee: list ONLY own official payslips (and own submitted docs)
-  router.get('/me', requireAuth, (req, res) => {
+  router.get('/me', requireAuth, async (req, res) => {
     const auth = req.auth!;
     if (!auth.employeeId) {
       res.json({ payslips: [], allowEmployeeUpload: false });
@@ -41,8 +41,8 @@ export function createPayslipRoutes(db: DB, config: AppConfig): Router {
       params.push(Number(month));
     }
 
-    const payslips = db
-      .prepare(
+    const payslips = await db
+        .prepare(
         `SELECT id, employee_id, pay_month, pay_year, title, original_filename, file_size, notes,
                 status, is_official, delivery_status, viewed_at, downloaded_at, created_at
          FROM payslips
@@ -51,15 +51,15 @@ export function createPayslipRoutes(db: DB, config: AppConfig): Router {
       )
       .all(...params);
 
-    const allowEmployeeUpload = Boolean(getSetting(db, 'allow_employee_payslip_upload', false));
+    const allowEmployeeUpload = Boolean(await getSetting(db, 'allow_employee_payslip_upload', false));
     res.json({ payslips, allowEmployeeUpload });
   });
 
   // Employee: optional payslip-related upload for Admin review (if enabled)
-  router.post('/me/upload', requireAuth, uploadPayslip.single('file'), (req, res, next) => {
+  router.post('/me/upload', requireAuth, uploadPayslip.single('file'), async (req, res, next) => {
     try {
       const auth = req.auth!;
-      const enabled = Boolean(getSetting(db, 'allow_employee_payslip_upload', false));
+      const enabled = Boolean(await getSetting(db, 'allow_employee_payslip_upload', false));
       if (!enabled) {
         res.status(403).json({ error: 'Employee payslip uploads are disabled by Administrator' });
         return;
@@ -74,7 +74,7 @@ export function createPayslipRoutes(db: DB, config: AppConfig): Router {
       const relPath = getRelativeStoragePath(config.storageDir, req.file.path);
       const now = nowIso();
 
-      const r = db
+      const r = await db
         .prepare(
           `INSERT INTO payslips (
             employee_id, pay_month, pay_year, title, original_filename, stored_path, mime_type, file_size,
@@ -96,7 +96,7 @@ export function createPayslipRoutes(db: DB, config: AppConfig): Router {
           now
         );
 
-      notifyAdmins(db, {
+      await notifyAdmins(db, {
         category: 'payslip',
         title: 'Employee Payslip Document Submitted',
         message: `${auth.fullName} uploaded a payslip-related document for review.`,
@@ -110,7 +110,7 @@ export function createPayslipRoutes(db: DB, config: AppConfig): Router {
   });
 
   // Admin ONLY: list all payslips (Managers & other employees cannot view salaries unless strictly Admin)
-  router.get('/', requireAuth, requireStrictAdmin, requirePermission('payslips', 'view'), (req, res) => {
+  router.get('/', requireAuth, requireStrictAdmin, requirePermission('payslips', 'view'), async (req, res) => {
     const { employeeId, year, month, status } = req.query;
     const conditions = ['1=1'];
     const params: (string | number)[] = [];
@@ -131,8 +131,8 @@ export function createPayslipRoutes(db: DB, config: AppConfig): Router {
       params.push(status);
     }
 
-    const payslips = db
-      .prepare(
+    const payslips = await db
+        .prepare(
         `SELECT p.*, e.full_name AS employee_name, e.employee_code, d.name AS department_name
          FROM payslips p
          JOIN employees e ON e.id = p.employee_id
@@ -146,7 +146,7 @@ export function createPayslipRoutes(db: DB, config: AppConfig): Router {
   });
 
   // Admin: upload individual or bulk PDF payslips
-  router.post('/upload', requireAuth, requireStrictAdmin, requirePermission('payslips', 'upload'), uploadPayslip.array('files', 50), (req, res, next) => {
+  router.post('/upload', requireAuth, requireStrictAdmin, requirePermission('payslips', 'upload'), uploadPayslip.array('files', 50), async (req, res, next) => {
     try {
       const files = (req.files as Express.Multer.File[]) || [];
       if (files.length === 0) {
@@ -166,7 +166,7 @@ export function createPayslipRoutes(db: DB, config: AppConfig): Router {
       const notes = (req.body.notes || '').slice(0, 1000);
       const now = nowIso();
 
-      const allEmployees = db.prepare(`SELECT id, user_id, employee_code, full_name FROM employees`).all() as Array<{
+      const allEmployees = await db.prepare(`SELECT id, user_id, employee_code, full_name FROM employees`).all() as Array<{
         id: number;
         user_id: number | null;
         employee_code: string;
@@ -176,7 +176,7 @@ export function createPayslipRoutes(db: DB, config: AppConfig): Router {
       const createdIds: number[] = [];
       const unmatched: string[] = [];
 
-      withTransaction(db, () => {
+      await withTransaction(db, async () => {
         for (const f of files) {
           let empId = singleEmployeeId || bulkAssignments[f.originalname] || null;
           if (!empId) {
@@ -200,12 +200,12 @@ export function createPayslipRoutes(db: DB, config: AppConfig): Router {
               : `Payslip ${String(payMonth).padStart(2, '0')}/${payYear} - ${emp?.full_name || f.originalname}`;
           const relPath = getRelativeStoragePath(config.storageDir, f.path);
 
-          const r = db
-            .prepare(
+          const r = await db
+        .prepare(
               `INSERT INTO payslips (
                 employee_id, pay_month, pay_year, title, original_filename, stored_path, mime_type, file_size,
                 notes, status, is_official, delivery_status, uploaded_by_user_id, created_at, updated_at
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'official', 1, 'assigned', ?, ?, ?)`
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'official', TRUE, 'assigned', ?, ?, ?)`
             )
             .run(
               empId,
@@ -224,7 +224,7 @@ export function createPayslipRoutes(db: DB, config: AppConfig): Router {
           createdIds.push(Number(r.lastInsertRowid));
 
           if (emp?.user_id) {
-            notifyUser(db, {
+            await notifyUser(db, {
               userId: emp.user_id,
               category: 'payslip',
               title: 'New Payslip Available',
@@ -234,7 +234,7 @@ export function createPayslipRoutes(db: DB, config: AppConfig): Router {
           }
         }
 
-        recordAudit(db, {
+        await recordAudit(db, {
           actorUserId: req.auth!.userId,
           action: 'PAYSLIPS_UPLOADED',
           entityType: 'payslip',
@@ -258,10 +258,10 @@ export function createPayslipRoutes(db: DB, config: AppConfig): Router {
   });
 
   // Admin: replace payslip or review employee-submitted doc
-  router.put('/:id', requireAuth, requireStrictAdmin, uploadPayslip.single('file'), (req, res, next) => {
+  router.put('/:id', requireAuth, requireStrictAdmin, uploadPayslip.single('file'), async (req, res, next) => {
     try {
       const id = Number(req.params.id);
-      const p = db.prepare(`SELECT * FROM payslips WHERE id = ?`).get(id) as
+      const p = await db.prepare(`SELECT * FROM payslips WHERE id = ?`).get(id) as
         | { id: number; stored_path: string; employee_id: number }
         | undefined;
       if (!p) {
@@ -280,7 +280,7 @@ export function createPayslipRoutes(db: DB, config: AppConfig): Router {
         newSize = req.file.size;
       }
 
-      db.prepare(
+      await db.prepare(
         `UPDATE payslips SET
           title = COALESCE(?, title),
           notes = COALESCE(?, notes),
@@ -303,7 +303,7 @@ export function createPayslipRoutes(db: DB, config: AppConfig): Router {
         id
       );
 
-      recordAudit(db, {
+      await recordAudit(db, {
         actorUserId: req.auth!.userId,
         action: 'PAYSLIP_UPDATED',
         entityType: 'payslip',
@@ -319,10 +319,10 @@ export function createPayslipRoutes(db: DB, config: AppConfig): Router {
   });
 
   // Protected private payslip download (strictly owner OR Admin)
-  router.get('/:id/download', requireAuth, (req, res) => {
+  router.get('/:id/download', requireAuth, async (req, res) => {
     const id = Number(req.params.id);
     const auth = req.auth!;
-    const p = db.prepare(`SELECT * FROM payslips WHERE id = ?`).get(id) as
+    const p = await db.prepare(`SELECT * FROM payslips WHERE id = ?`).get(id) as
       | {
           id: number;
           employee_id: number;
@@ -349,9 +349,9 @@ export function createPayslipRoutes(db: DB, config: AppConfig): Router {
     const now = nowIso();
     if (isOwner) {
       if (inline && !p.viewed_at) {
-        db.prepare(`UPDATE payslips SET viewed_at = ?, delivery_status = 'viewed' WHERE id = ?`).run(now, id);
+        await db.prepare(`UPDATE payslips SET viewed_at = ?, delivery_status = 'viewed' WHERE id = ?`).run(now, id);
       } else if (!inline) {
-        db.prepare(
+        await db.prepare(
           `UPDATE payslips SET viewed_at = COALESCE(viewed_at, ?), downloaded_at = ?, delivery_status = 'downloaded' WHERE id = ?`
         ).run(now, now, id);
       }
@@ -360,9 +360,9 @@ export function createPayslipRoutes(db: DB, config: AppConfig): Router {
     sendPrivateFile(req, res, config.storageDir, p.stored_path, p.original_filename, p.mime_type, inline);
   });
 
-  router.delete('/:id', requireAuth, requireStrictAdmin, requirePermission('payslips', 'delete'), (req, res) => {
+  router.delete('/:id', requireAuth, requireStrictAdmin, requirePermission('payslips', 'delete'), async (req, res) => {
     const id = Number(req.params.id);
-    const p = db.prepare(`SELECT title, stored_path, employee_id FROM payslips WHERE id = ?`).get(id) as
+    const p = await db.prepare(`SELECT title, stored_path, employee_id FROM payslips WHERE id = ?`).get(id) as
       | { title: string; stored_path: string; employee_id: number }
       | undefined;
     if (!p) {
@@ -370,8 +370,8 @@ export function createPayslipRoutes(db: DB, config: AppConfig): Router {
       return;
     }
     removeStoredFile(config.storageDir, p.stored_path);
-    db.prepare(`DELETE FROM payslips WHERE id = ?`).run(id);
-    recordAudit(db, {
+    await db.prepare(`DELETE FROM payslips WHERE id = ?`).run(id);
+    await recordAudit(db, {
       actorUserId: req.auth!.userId,
       action: 'PAYSLIP_DELETED',
       entityType: 'payslip',
