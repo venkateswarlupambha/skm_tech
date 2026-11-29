@@ -19,6 +19,7 @@ export function AdminNotificationsPage() {
   const [success, setSuccess] = useState<string | null>(null);
 
   const [annOpen, setAnnOpen] = useState(false);
+  const [search, setSearch] = useState('');
   const [annForm, setAnnForm] = useState({
     title: '',
     content: '',
@@ -99,6 +100,7 @@ export function AdminNotificationsPage() {
 
       <AlertBanner type="error" message={error} onDismiss={() => setError(null)} />
       <AlertBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
+      <div className="mb-4"><input value={search} onChange={(e)=>setSearch(e.target.value)} placeholder="Search notifications..." className="px-3 py-2 border border-slate-300 rounded-lg text-sm w-full sm:w-72" /></div>
 
       <div className="flex gap-2 border-b border-slate-200 mb-4">
         <button type="button" onClick={() => setTab('notifications')} className={`px-3 py-2 text-xs font-medium border-b-2 ${tab === 'notifications' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-600'}`}>

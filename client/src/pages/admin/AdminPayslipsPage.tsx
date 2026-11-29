@@ -20,6 +20,7 @@ export function AdminPayslipsPage() {
     title: '',
     notes: '',
   });
+  const [search, setSearch] = useState('');
 
   const load = async () => {
     setLoading(true);
@@ -70,16 +71,17 @@ export function AdminPayslipsPage() {
   return (
     <div>
       <PageHeader
-        title="Payslip Management"
-        subtitle="Upload individual or bulk PDF payslips with private storage and delivery tracking"
+        title="Payslips"
+        subtitle="Upload and distribute employee payslips securely (auto-matching supported)"
         actions={
-          <button type="button" onClick={() => setUploadOpen(true)} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-semibold">
-            <Upload className="w-4 h-4" /> Upload Payslip(s)
+          <button type="button" onClick={() => setUploadOpen(true)} className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 cursor-pointer">
+            <Upload className="w-4 h-4" /> Upload Payslips
           </button>
         }
       />
       <AlertBanner type="error" message={error} onDismiss={() => setError(null)} />
       <AlertBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
+      <div className="mb-4"><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search payslips..." className="px-3 py-2 border border-slate-300 rounded-lg text-sm w-full sm:w-72" /></div>
 
       {loading ? <LoadingSpinner /> : payslips.length === 0 ? <EmptyState title="No payslips uploaded yet" /> : (
         <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
@@ -97,7 +99,7 @@ export function AdminPayslipsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {payslips.map((p) => (
+                {payslips.filter((p) => { const q = search.toLowerCase().trim(); return !q || [p.employee_name, p.employee_code, p.pay_month, p.pay_year, p.title, p.original_filename, p.status, p.delivery_status].some((v) => String(v ?? '').toLowerCase().includes(q)); }).map((p) => (
                   <tr key={String(p.id)}>
                     <td className="px-4 py-3">
                       <div className="font-semibold text-slate-900">{String(p.employee_name)}</div>
@@ -112,8 +114,8 @@ export function AdminPayslipsPage() {
                     <td className="px-4 py-3"><StatusBadge status={String(p.delivery_status)} /></td>
                     <td className="px-4 py-3">{formatDateTime(String(p.created_at))}</td>
                     <td className="px-4 py-3 text-right space-x-2">
-                      <a href={`/api/payslips/${p.id}/download`} className="inline-flex items-center gap-1 text-blue-600 hover:underline"><Download className="w-3.5 h-3.5" /></a>
-                      <button type="button" onClick={async () => { await apiFetch(`/api/payslips/${p.id}`, { method: 'DELETE' }); await load(); }} className="text-slate-400 hover:text-rose-600"><Trash2 className="w-3.5 h-3.5" /></button>
+                      <a href={`/api/payslips/${p.id}/download`} className="inline-flex items-center gap-1 text-blue-600 hover:underline cursor-pointer"><Download className="w-3.5 h-3.5" /></a>
+                      <button type="button" onClick={async () => { await apiFetch(`/api/payslips/${p.id}`, { method: 'DELETE' }); await load(); }} className="text-slate-400 hover:text-rose-600 cursor-pointer"><Trash2 className="w-3.5 h-3.5" /></button>
                     </td>
                   </tr>
                 ))}

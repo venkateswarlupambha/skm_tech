@@ -15,6 +15,7 @@ interface TemplateItem {
 
 export function AdminHiringPage() {
   const [employees, setEmployees] = useState<EmployeeRow[]>([]);
+  const [search, setSearch] = useState('');
   const [templates, setTemplates] = useState<TemplateItem[]>([]);
   const [newTitle, setNewTitle] = useState('');
   const [loading, setLoading] = useState(true);

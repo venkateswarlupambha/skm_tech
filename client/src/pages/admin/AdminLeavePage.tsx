@@ -13,6 +13,7 @@ export function AdminLeavePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
 
   const [leaveModal, setLeaveModal] = useState(false);
   const [holidayModal, setHolidayModal] = useState(false);
@@ -108,6 +109,11 @@ export function AdminLeavePage() {
     }
   };
 
+  const q = search.toLowerCase().trim();
+  const filteredRequests = requests.filter((r) => !q || [r.employee_name, r.employee_code, r.leave_type_name, r.reason, r.status, r.start_date, r.end_date].some((v) => String(v ?? '').toLowerCase().includes(q)));
+  const filteredHolidays = holidays.filter((h) => !q || [h.name, h.holiday_type, h.holiday_date, h.employee_name, h.description].some((v) => String(v ?? '').toLowerCase().includes(q)));
+  const filteredTypes = leaveTypes.filter((lt) => !q || [lt.name, lt.default_annual_allowance].some((v) => String(v ?? '').toLowerCase().includes(q)));
+
   return (
     <div>
       <PageHeader
@@ -116,8 +122,8 @@ export function AdminLeavePage() {
         actions={
           <div className="flex gap-2">
             <button type="button" onClick={() => setHolidayModal(true)} className="px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium">+ Holiday</button>
-            <button type="button" onClick={() => setTypeModal(true)} className="px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium">+ Leave Type</button>
-            <button type="button" onClick={() => setLeaveModal(true)} className="inline-flex items-center gap-1 px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold">
+            <button type="button" onClick={() => setTypeModal(true)} className="px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium cursor-pointer">+ Leave Type</button>
+            <button type="button" onClick={() => setLeaveModal(true)} className="inline-flex items-center gap-1 px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold cursor-pointer">
               <Plus className="w-4 h-4" /> Create Leave
             </button>
           </div>
@@ -126,16 +132,19 @@ export function AdminLeavePage() {
       <AlertBanner type="error" message={error} onDismiss={() => setError(null)} />
       <AlertBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
 
-      <div className="flex gap-2 border-b border-slate-200 mb-4">
-        {[
-          { id: 'requests', label: `Leave Requests (${requests.length})` },
-          { id: 'holidays', label: `Holidays (${holidays.length})` },
-          { id: 'types', label: `Leave Types (${leaveTypes.length})` },
-        ].map((t) => (
-          <button key={t.id} type="button" onClick={() => setTab(t.id as typeof tab)} className={`px-3 py-2 text-xs font-medium border-b-2 ${tab === t.id ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-600'}`}>
-            {t.label}
-          </button>
-        ))}
+      <div className="flex flex-col sm:flex-row sm:items-center gap-3 mb-4">
+        <div className="flex gap-2 border-b border-slate-200">
+          {[
+            { id: 'requests', label: `Leave Requests (${requests.length})` },
+            { id: 'holidays', label: `Holidays (${holidays.length})` },
+            { id: 'types', label: `Leave Types (${leaveTypes.length})` },
+          ].map((t) => (
+            <button key={t.id} type="button" onClick={() => setTab(t.id as typeof tab)} className={`px-3 py-2 text-xs font-medium border-b-2 cursor-pointer ${tab === t.id ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-600'}`}>
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search..." className="sm:ml-auto px-3 py-2 border border-slate-300 rounded-lg text-sm w-full sm:w-64" />
       </div>
 
       {loading ? <LoadingSpinner /> : (
@@ -154,7 +163,7 @@ export function AdminLeavePage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {requests.map((r) => (
+                  {filteredRequests.map((r) => (
                     <tr key={String(r.id)}>
                       <td className="px-4 py-3 font-semibold">{String(r.employee_name)}</td>
                       <td className="px-4 py-3">{String(r.leave_type_name)}</td>
@@ -164,8 +173,8 @@ export function AdminLeavePage() {
                       <td className="px-4 py-3 text-right space-x-1">
                         {r.status === 'pending' && (
                           <>
-                            <button type="button" onClick={() => reviewLeave(Number(r.id), 'approved')} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600 text-white"><Check className="w-3 h-3" /> Approve</button>
-                            <button type="button" onClick={() => reviewLeave(Number(r.id), 'rejected')} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-rose-600 text-white"><X className="w-3 h-3" /> Reject</button>
+                            <button type="button" onClick={() => reviewLeave(Number(r.id), 'approved')} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600 text-white cursor-pointer"><Check className="w-3 h-3" /> Approve</button>
+                            <button type="button" onClick={() => reviewLeave(Number(r.id), 'rejected')} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-rose-600 text-white cursor-pointer"><X className="w-3 h-3" /> Reject</button>
                           </>
                         )}
                       </td>
@@ -178,15 +187,13 @@ export function AdminLeavePage() {
 
           {tab === 'holidays' && (
             <div className="divide-y divide-slate-100 p-4 text-xs">
-              {holidays.map((h) => (
-                <div key={String(h.id)} className="py-2.5 flex items-center justify-between">
+              {filteredHolidays.map((h) => (
+                <div key={String(h.id)} className="px-4 py-3 flex items-center justify-between text-xs">
                   <div>
-                    <strong className="text-slate-900">{String(h.name)}</strong> — <span className="font-mono">{String(h.holiday_date)}</span>
-                    <span className="ml-2 text-slate-500 capitalize">({String(h.holiday_type)} {h.employee_name ? `• ${String(h.employee_name)}` : ''})</span>
+                    <div className="font-semibold text-slate-900">{String(h.name)}</div>
+                    <div className="text-slate-500">{String(h.holiday_date)} • {String(h.holiday_type)}{h.employee_name ? ` • ${String(h.employee_name)}` : ''}</div>
                   </div>
-                  <button type="button" onClick={async () => { await apiFetch(`/api/leave/holidays/${h.id}`, { method: 'DELETE' }); await load(); }} className="text-slate-400 hover:text-rose-600">
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  <button type="button" onClick={async () => { await apiFetch(`/api/leave/holidays/${h.id}`, { method: 'DELETE' }); await load(); }} className="text-slate-400 hover:text-rose-600 cursor-pointer"><Trash2 className="w-4 h-4" /></button>
                 </div>
               ))}
             </div>
@@ -194,7 +201,7 @@ export function AdminLeavePage() {
 
           {tab === 'types' && (
             <div className="divide-y divide-slate-100 p-4 text-xs">
-              {leaveTypes.map((lt) => (
+              {filteredTypes.map((lt) => (
                 <div key={lt.id} className="py-2.5 flex justify-between">
                   <strong>{lt.name}</strong>
                   <span>Default Annual Allowance: {lt.default_annual_allowance} days</span>
