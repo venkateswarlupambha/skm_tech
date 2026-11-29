@@ -113,7 +113,8 @@ export function AdminPayslipsPage() {
                     <td className="px-4 py-3"><StatusBadge status={String(p.status)} /></td>
                     <td className="px-4 py-3"><StatusBadge status={String(p.delivery_status)} /></td>
                     <td className="px-4 py-3">{formatDateTime(String(p.created_at))}</td>
-                    <td className="px-4 py-3 text-right space-x-2">
+                    <td className="px-4 py-3 text-right space-x-2 whitespace-nowrap">
+                      <a href={`/api/payslips/${p.id}/download?inline=true`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-slate-600 hover:text-blue-600 cursor-pointer">View</a>
                       <a href={`/api/payslips/${p.id}/download`} className="inline-flex items-center gap-1 text-blue-600 hover:underline cursor-pointer"><Download className="w-3.5 h-3.5" /></a>
                       <button type="button" onClick={async () => { await apiFetch(`/api/payslips/${p.id}`, { method: 'DELETE' }); await load(); }} className="text-slate-400 hover:text-rose-600 cursor-pointer"><Trash2 className="w-3.5 h-3.5" /></button>
                     </td>

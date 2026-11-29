@@ -161,6 +161,59 @@ export function createTimesheetRoutes(db: DB, config: AppConfig): Router {
     res.json({ imports });
   });
 
+  // Calendar-like monthly attendance/timesheet summary
+  router.get('/calendar', requireAuth, requireAdmin, requirePermission('timesheets', 'view'), async (req, res) => {
+    const month = String(req.query.month || '').trim(); // YYYY-MM
+    if (!/^\d{4}-\d{2}$/.test(month)) {
+      res.status(400).json({ error: 'month=YYYY-MM is required' });
+      return;
+    }
+    const rows = await db
+      .prepare(
+        `SELECT ar.attendance_date AS date,
+                COUNT(*)::int AS records,
+                COUNT(DISTINCT ar.employee_id)::int AS employees,
+                COALESCE(SUM(ar.total_work_minutes),0)::int AS total_work_minutes,
+                COALESCE(SUM(CASE WHEN ar.status = 'late' THEN 1 ELSE 0 END),0)::int AS late_count
+         FROM attendance_records ar
+         WHERE substr(ar.attendance_date,1,7) = ?
+         GROUP BY ar.attendance_date
+         ORDER BY ar.attendance_date ASC`
+      )
+      .all(month);
+    res.json({ month, days: rows });
+  });
+
+  // Simple timesheet file upload (store original securely; no row import)
+  router.post('/upload', requireAuth, requireAdmin, requirePermission('timesheets', 'import'), uploadImport.single('file'), async (req, res, next) => {
+    try {
+      if (!req.file) {
+        res.status(400).json({ error: 'Please upload a file' });
+        return;
+      }
+      const ext = path.extname(req.file.originalname).toLowerCase().replace('.', '') || 'file';
+      const relPath = getRelativeStoragePath(config.storageDir, req.file.path);
+      const now = nowIso();
+      const r = await db.prepare(
+        `INSERT INTO timesheet_imports (
+          filename, stored_path, file_type, total_rows, imported_rows, updated_rows, skipped_rows, error_rows,
+          column_mapping_json, status, error_log, imported_by_user_id, created_at
+        ) VALUES (?, ?, ?, 0, 0, 0, 0, 0, '{}', 'uploaded', '[]', ?, ?)`
+      ).run(req.file.originalname, relPath, ext, req.auth!.userId, now);
+      await recordAudit(db, {
+        actorUserId: req.auth!.userId,
+        action: 'TIMESHEET_FILE_UPLOADED',
+        entityType: 'timesheet_import',
+        entityId: Number(r.lastInsertRowid),
+        details: `Uploaded timesheet file ${req.file.originalname}`,
+        ipAddress: req.ip || '',
+      });
+      res.status(201).json({ id: Number(r.lastInsertRowid) });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   // Step 1-4: Upload & Preview CSV/XLSX
   router.post('/preview', requireAuth, requireAdmin, requirePermission('timesheets', 'import'), uploadImport.single('file'), async (req, res, next) => {
     try {

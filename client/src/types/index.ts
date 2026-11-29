@@ -45,6 +45,13 @@ export interface EmployeeRow {
   emergency_contact_name: string;
   emergency_contact_phone: string;
   emergency_contact_relation: string;
+  ni_number?: string;
+  share_code?: string;
+  passport_number?: string;
+  passport_expiry_date?: string | null;
+  right_to_work_status?: string;
+  visa_type?: string;
+  visa_expiry_date?: string | null;
   department_id: number | null;
   department_name?: string | null;
   job_title: string;

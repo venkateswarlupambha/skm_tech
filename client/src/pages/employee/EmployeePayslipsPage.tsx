@@ -91,9 +91,10 @@ export function EmployeePayslipsPage() {
                     <td className="px-4 py-3">{String(p.title)}</td>
                     <td className="px-4 py-3"><StatusBadge status={String(p.status)} /></td>
                     <td className="px-4 py-3">{formatDateTime(String(p.created_at))}</td>
-                    <td className="px-4 py-3 text-right">
+                    <td className="px-4 py-3 text-right space-x-3 whitespace-nowrap">
+                      <a href={`/api/payslips/${p.id}/download?inline=true`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-slate-600 font-medium hover:text-blue-600">View</a>
                       <a href={`/api/payslips/${p.id}/download`} className="inline-flex items-center gap-1 text-blue-600 font-medium hover:underline">
-                        <Download className="w-3.5 h-3.5" /> Download PDF
+                        <Download className="w-3.5 h-3.5" /> Download
                       </a>
                     </td>
                   </tr>

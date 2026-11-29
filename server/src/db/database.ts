@@ -247,8 +247,20 @@ export function createDatabase(databaseUrl: string): DB {
   return db;
 }
 
+async function ensureColumn(db: DB, table: string, column: string, ddl: string): Promise<void> {
+  await db.exec(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS ${column} ${ddl}`);
+}
+
 export async function initializeDatabase(db: DB): Promise<void> {
   await db.exec(SCHEMA_SQL);
+  // Incremental migrations for existing Postgres deployments.
+  await ensureColumn(db, 'employees', 'ni_number', "TEXT NOT NULL DEFAULT ''");
+  await ensureColumn(db, 'employees', 'share_code', "TEXT NOT NULL DEFAULT ''");
+  await ensureColumn(db, 'employees', 'passport_number', "TEXT NOT NULL DEFAULT ''");
+  await ensureColumn(db, 'employees', 'passport_expiry_date', 'TEXT');
+  await ensureColumn(db, 'employees', 'right_to_work_status', "TEXT NOT NULL DEFAULT ''");
+  await ensureColumn(db, 'employees', 'visa_type', "TEXT NOT NULL DEFAULT ''");
+  await ensureColumn(db, 'employees', 'visa_expiry_date', 'TEXT');
 }
 
 export async function withTransaction<T>(db: DB, fn: (tx: DB) => Promise<T> | T): Promise<T> {

@@ -1,29 +1,21 @@
-import React, { useEffect, useState } from 'react';
-import { Upload, CheckCircle2, Download } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Upload, CheckCircle2, Download, CalendarDays, FileUp } from 'lucide-react';
 import { apiFetch, formatDateTime } from '../../api/client';
 import { AlertBanner, PageHeader, StatusBadge } from '../../components/UI';
+
+type CalendarDay = { date: string; records: number; employees: number; total_work_minutes: number; late_count: number };
 
 export function AdminTimesheetsPage() {
   const [imports, setImports] = useState<Array<Record<string, unknown>>>([]);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [calendarDays, setCalendarDays] = useState<CalendarDay[]>([]);
 
-  const [preview, setPreview] = useState<{
-    importId: number;
-    filename: string;
-    totalRows: number;
-    headers: string[];
-    previewRows: Record<string, string>[];
-  } | null>(null);
+  const [preview, setPreview] = useState<{ importId: number; filename: string; totalRows: number; headers: string[]; previewRows: Record<string, string>[] } | null>(null);
   const [mapping, setMapping] = useState<Record<string, string>>({});
-  const [validation, setValidation] = useState<{
-    validCount: number;
-    duplicateCount: number;
-    errorCount: number;
-    warningCount: number;
-    issues: Array<{ rowNumber: number; severity: string; message: string }>;
-  } | null>(null);
+  const [validation, setValidation] = useState<{ validCount: number; duplicateCount: number; errorCount: number; warningCount: number; issues: Array<{ rowNumber: number; severity: string; message: string }> } | null>(null);
   const [conflictMode, setConflictMode] = useState<'skip' | 'update' | 'merge'>('skip');
   const [busy, setBusy] = useState(false);
 
@@ -36,108 +28,126 @@ export function AdminTimesheetsPage() {
     }
   };
 
-  useEffect(() => {
-    loadHistory();
-  }, []);
+  const loadCalendar = async () => {
+    try {
+      const res = await apiFetch<{ days: CalendarDay[] }>(`/api/timesheets/calendar?month=${month}`);
+      setCalendarDays(res.days || []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load timesheet calendar');
+    }
+  };
+
+  useEffect(() => { loadHistory(); }, []);
+  useEffect(() => { loadCalendar(); }, [month]);
 
   const handleUploadPreview = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    setError(null);
-    setSuccess(null);
-    setValidation(null);
-    setBusy(true);
+    setError(null); setSuccess(null); setValidation(null); setBusy(true);
     try {
-      const fd = new FormData();
-      fd.append('file', file);
-      const res = await apiFetch<{
-        importId: number;
-        filename: string;
-        totalRows: number;
-        headers: string[];
-        suggestedMapping: Record<string, string>;
-        previewRows: Record<string, string>[];
-      }>('/api/timesheets/preview', { method: 'POST', body: fd });
-      setPreview(res);
-      setMapping(res.suggestedMapping);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to read spreadsheet');
-    } finally {
-      setBusy(false);
-    }
+      const fd = new FormData(); fd.append('file', file);
+      const res = await apiFetch<{ importId: number; filename: string; totalRows: number; headers: string[]; suggestedMapping: Record<string, string>; previewRows: Record<string, string>[] }>('/api/timesheets/preview', { method: 'POST', body: fd });
+      setPreview(res); setMapping(res.suggestedMapping);
+    } catch (err) { setError(err instanceof Error ? err.message : 'Failed to read spreadsheet'); }
+    finally { setBusy(false); e.target.value = ''; }
+  };
+
+  const handleSimpleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]; if (!file) return;
+    setBusy(true); setError(null);
+    try {
+      const fd = new FormData(); fd.append('file', file);
+      await apiFetch('/api/timesheets/upload', { method: 'POST', body: fd });
+      setSuccess(`Timesheet file uploaded: ${file.name}`);
+      await loadHistory();
+    } catch (err) { setError(err instanceof Error ? err.message : 'Upload failed'); }
+    finally { setBusy(false); e.target.value = ''; }
   };
 
   const handleValidate = async () => {
-    if (!preview) return;
-    setError(null);
-    setBusy(true);
-    try {
-      const res = await apiFetch<NonNullable<typeof validation>>(`/api/timesheets/${preview.importId}/validate`, {
-        method: 'POST',
-        body: JSON.stringify({ mapping }),
-      });
-      setValidation(res);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Validation failed');
-    } finally {
-      setBusy(false);
-    }
+    if (!preview) return; setBusy(true); setError(null);
+    try { setValidation(await apiFetch(`/api/timesheets/${preview.importId}/validate`, { method: 'POST', body: JSON.stringify({ mapping }) })); }
+    catch (err) { setError(err instanceof Error ? err.message : 'Validation failed'); }
+    finally { setBusy(false); }
   };
 
   const handleConfirm = async () => {
-    if (!preview) return;
-    setError(null);
-    setBusy(true);
+    if (!preview) return; setBusy(true); setError(null);
     try {
-      const res = await apiFetch<{ importedRows: number; updatedRows: number; skippedRows: number; errorRows: number }>(
-        `/api/timesheets/${preview.importId}/confirm`,
-        {
-          method: 'POST',
-          body: JSON.stringify({ conflictMode }),
-        }
-      );
-      setSuccess(
-        `Import completed: ${res.importedRows} imported, ${res.updatedRows} updated, ${res.skippedRows} skipped, ${res.errorRows} errors.`
-      );
-      setPreview(null);
-      setValidation(null);
-      await loadHistory();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Import failed');
-    } finally {
-      setBusy(false);
-    }
+      const res = await apiFetch<{ importedRows: number; updatedRows: number; skippedRows: number; errorRows: number }>(`/api/timesheets/${preview.importId}/confirm`, { method: 'POST', body: JSON.stringify({ conflictMode }) });
+      setSuccess(`Import completed: ${res.importedRows} imported, ${res.updatedRows} updated, ${res.skippedRows} skipped, ${res.errorRows} errors.`);
+      setPreview(null); setValidation(null); await loadHistory(); await loadCalendar();
+    } catch (err) { setError(err instanceof Error ? err.message : 'Import failed'); }
+    finally { setBusy(false); }
   };
 
   const mappingFields = [
-    { key: 'employeeCode', label: 'Employee ID' },
-    { key: 'employeeName', label: 'Employee Name' },
-    { key: 'date', label: 'Date *' },
-    { key: 'clockIn', label: 'Clock In' },
-    { key: 'clockOut', label: 'Clock Out' },
-    { key: 'breakMinutes', label: 'Break (mins)' },
-    { key: 'totalHours', label: 'Total Hours' },
-    { key: 'shift', label: 'Shift' },
-    { key: 'department', label: 'Department' },
+    { key: 'employeeCode', label: 'Employee ID' }, { key: 'employeeName', label: 'Employee Name' }, { key: 'date', label: 'Date *' },
+    { key: 'clockIn', label: 'Clock In' }, { key: 'clockOut', label: 'Clock Out' }, { key: 'breakMinutes', label: 'Break (mins)' },
+    { key: 'totalHours', label: 'Total Hours' }, { key: 'shift', label: 'Shift' }, { key: 'department', label: 'Department' },
   ];
+
+  const calendarMap = useMemo(() => new Map(calendarDays.map((d) => [d.date, d])), [calendarDays]);
+  const monthStart = new Date(`${month}-01T00:00:00Z`);
+  const year = monthStart.getUTCFullYear();
+  const mIdx = monthStart.getUTCMonth();
+  const firstDow = new Date(Date.UTC(year, mIdx, 1)).getUTCDay();
+  const daysInMonth = new Date(Date.UTC(year, mIdx + 1, 0)).getUTCDate();
+  const cells: Array<{ date?: string; day?: number }> = [];
+  for (let i = 0; i < firstDow; i++) cells.push({});
+  for (let d = 1; d <= daysInMonth; d++) { const date = `${month}-${String(d).padStart(2, '0')}`; cells.push({ date, day: d }); }
 
   return (
     <div>
       <PageHeader
-        title="CSV & Excel Timesheet Import"
-        subtitle="Upload CSV or XLSX timesheets, map columns, validate duplicates & conflicts, and import safely"
+        title="Timesheets"
+        subtitle="Calendar view, secure timesheet file uploads, and CSV/XLSX import with validation"
+        actions={
+          <label className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-white border border-slate-300 text-sm font-semibold text-slate-700 cursor-pointer hover:bg-slate-50">
+            <FileUp className="w-4 h-4" /> Upload Timesheet File
+            <input type="file" accept=".csv,.xlsx,.xls,.pdf,.png,.jpg,.jpeg" onChange={handleSimpleUpload} className="hidden" disabled={busy} />
+          </label>
+        }
       />
 
       <AlertBanner type="error" message={error} onDismiss={() => setError(null)} />
       <AlertBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
-      <div className="mb-4"><input value={search} onChange={(e)=>setSearch(e.target.value)} placeholder="Search..." className="px-3 py-2 border border-slate-300 rounded-lg text-sm w-full sm:w-72" /></div>
 
-      {/* Upload Box */}
+      <div className="bg-white rounded-xl border border-slate-200 p-4 mb-6 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <div className="flex items-center gap-2 text-sm font-semibold text-slate-900"><CalendarDays className="w-4 h-4 text-blue-600" /> Monthly Timesheet Calendar</div>
+          <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="px-3 py-1.5 border border-slate-300 rounded-lg text-sm bg-white" />
+        </div>
+        <div className="grid grid-cols-7 gap-px bg-slate-200 rounded-lg overflow-hidden text-xs">
+          {['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map((d) => <div key={d} className="bg-slate-50 px-2 py-2 font-semibold text-slate-500 text-center">{d}</div>)}
+          {cells.map((c, i) => {
+            const d = c.date ? calendarMap.get(c.date) : undefined;
+            return (
+              <div key={`${c.date || 'e'}-${i}`} className="bg-white min-h-[88px] p-2">
+                {c.day && <>
+                  <div className="font-semibold text-slate-700">{c.day}</div>
+                  {d ? (
+                    <div className="mt-1 space-y-0.5 text-[11px]">
+                      <div className="text-slate-700">{d.records} records</div>
+                      <div className="text-slate-500">{d.employees} staff</div>
+                      <div className="text-blue-600">{Math.round(d.total_work_minutes/60)}h</div>
+                      {d.late_count > 0 && <div className="text-amber-600">{d.late_count} late</div>}
+                    </div>
+                  ) : <div className="mt-2 text-[11px] text-slate-300">No data</div>}
+                </>}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
       <div className="bg-white rounded-xl border border-slate-200 p-5 mb-6 shadow-xs">
+        <h3 className="text-sm font-semibold text-slate-900 mb-1">CSV/XLSX Import (Advanced)</h3>
+        <p className="text-xs text-slate-500 mb-3">Upload CSV/XLSX, map columns, validate duplicates/conflicts, then import.</p>
         <label className="flex flex-col items-center justify-center border-2 border-dashed border-slate-300 rounded-xl p-6 cursor-pointer hover:bg-slate-50 transition">
           <Upload className="w-7 h-7 text-blue-600 mb-2" />
-          <span className="text-sm font-semibold text-slate-800">Select CSV or Excel (.xlsx) Timesheet File</span>
-          <span className="text-xs text-slate-500 mt-1">Original uploaded file is stored securely with full import audit history</span>
+          <span className="text-sm font-semibold text-slate-800">Select CSV or Excel (.xlsx) for Import</span>
+          <span className="text-xs text-slate-500 mt-1">Original file stored securely with import audit history</span>
           <input type="file" accept=".csv,.xlsx,.xls" onChange={handleUploadPreview} className="hidden" disabled={busy} />
         </label>
 

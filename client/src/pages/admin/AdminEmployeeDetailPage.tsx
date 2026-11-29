@@ -86,6 +86,13 @@ export function AdminEmployeeDetailPage() {
         emergencyContactName: e.emergency_contact_name || '',
         emergencyContactPhone: e.emergency_contact_phone || '',
         emergencyContactRelation: e.emergency_contact_relation || '',
+        niNumber: e.ni_number || '',
+        shareCode: e.share_code || '',
+        passportNumber: e.passport_number || '',
+        passportExpiryDate: e.passport_expiry_date || '',
+        rightToWorkStatus: e.right_to_work_status || '',
+        visaType: e.visa_type || '',
+        visaExpiryDate: e.visa_expiry_date || '',
         departmentId: e.department_id ? String(e.department_id) : '',
         jobTitle: e.job_title || '',
         employmentType: e.employment_type || 'full_time',
@@ -116,6 +123,8 @@ export function AdminEmployeeDetailPage() {
           ...editForm,
           departmentId: editForm.departmentId ? Number(editForm.departmentId) : null,
           endDate: editForm.endDate || null,
+          passportExpiryDate: editForm.passportExpiryDate || null,
+          visaExpiryDate: editForm.visaExpiryDate || null,
         }),
       });
       setEditModal(false);
@@ -299,13 +308,27 @@ export function AdminEmployeeDetailPage() {
         )}
 
         {tab === 'Profile' && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-            <div><span className="text-xs text-slate-500 block">Full Name</span>{employee.full_name}</div>
-            <div><span className="text-xs text-slate-500 block">Email</span>{employee.email}</div>
-            <div><span className="text-xs text-slate-500 block">Phone</span>{employee.phone || '—'}</div>
-            <div><span className="text-xs text-slate-500 block">Address</span>{employee.address || '—'}</div>
-            <div><span className="text-xs text-slate-500 block">Emergency Contact</span>{employee.emergency_contact_name || '—'} ({employee.emergency_contact_relation || '—'})</div>
-            <div><span className="text-xs text-slate-500 block">Emergency Phone</span>{employee.emergency_contact_phone || '—'}</div>
+          <div className="space-y-5 text-sm">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div><span className="text-xs text-slate-500 block">Full Name</span>{employee.full_name}</div>
+              <div><span className="text-xs text-slate-500 block">Email</span>{employee.email}</div>
+              <div><span className="text-xs text-slate-500 block">Phone</span>{employee.phone || '—'}</div>
+              <div><span className="text-xs text-slate-500 block">Address</span>{employee.address || '—'}</div>
+              <div><span className="text-xs text-slate-500 block">Emergency Contact</span>{employee.emergency_contact_name || '—'} ({employee.emergency_contact_relation || '—'})</div>
+              <div><span className="text-xs text-slate-500 block">Emergency Phone</span>{employee.emergency_contact_phone || '—'}</div>
+            </div>
+            <div className="border-t border-slate-100 pt-4">
+              <h4 className="font-semibold text-slate-900 mb-3">Right to Work / Compliance</h4>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div><span className="text-xs text-slate-500 block">NI Number</span>{employee.ni_number || '—'}</div>
+                <div><span className="text-xs text-slate-500 block">Share Code</span>{employee.share_code || '—'}</div>
+                <div><span className="text-xs text-slate-500 block">Passport Number</span>{employee.passport_number || '—'}</div>
+                <div><span className="text-xs text-slate-500 block">Passport Expiry</span>{employee.passport_expiry_date || '—'}</div>
+                <div><span className="text-xs text-slate-500 block">Right to Work Status</span>{employee.right_to_work_status || '—'}</div>
+                <div><span className="text-xs text-slate-500 block">Visa Type</span>{employee.visa_type || '—'}</div>
+                <div><span className="text-xs text-slate-500 block">Visa Expiry</span>{employee.visa_expiry_date || '—'}</div>
+              </div>
+            </div>
           </div>
         )}
 
@@ -424,34 +447,58 @@ export function AdminEmployeeDetailPage() {
           </div>
         )}
 
+        {tab === 'Timesheets' && (
+          <div className="space-y-3 text-xs">
+            <p className="text-slate-500">Timesheet imports are managed in Admin &gt; Timesheets. Recent attendance records below reflect imported/recorded time.</p>
+            <div className="overflow-x-auto border border-slate-200 rounded-lg">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-slate-50 text-slate-500 uppercase"><tr><th className="px-3 py-2">Date</th><th className="px-3 py-2">Clock In</th><th className="px-3 py-2">Clock Out</th><th className="px-3 py-2">Work</th><th className="px-3 py-2">Source</th></tr></thead>
+                <tbody className="divide-y divide-slate-100">{data.attendance.slice(0,20).map((a) => (<tr key={String(a.id)}><td className="px-3 py-2">{String(a.attendance_date)}</td><td className="px-3 py-2">{formatDateTime(a.clock_in_at as string, tz)}</td><td className="px-3 py-2">{formatDateTime(a.clock_out_at as string, tz)}</td><td className="px-3 py-2">{formatDurationMinutes(Number(a.total_work_minutes))}</td><td className="px-3 py-2">{String(a.record_source)}</td></tr>))}</tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
         {(tab === 'Documents' || tab === 'Verification') && (
-          <div className="divide-y divide-slate-100 text-xs">
-            {data.documents.length === 0 ? <p className="text-slate-500">No documents.</p> : data.documents.map((d) => (
-              <div key={String(d.id)} className="py-2.5 flex items-center justify-between gap-2">
-                <div>
-                  <div className="font-medium text-slate-900">{String(d.title)}</div>
-                  <div className="text-slate-500">{String(d.scope)} • {String(d.category_name || 'General')} • Verified at: {formatDateTime(d.verified_at as string, tz)}</div>
+          <div className="space-y-4 text-xs">
+            <div className="flex flex-wrap gap-2">
+              <a href={`/admin/documents`} className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-medium hover:bg-slate-50 cursor-pointer">Open Document Vault</a>
+            </div>
+            <div className="divide-y divide-slate-100">
+              {data.documents.length === 0 ? <p className="text-slate-500">No documents.</p> : data.documents.map((d) => (
+                <div key={String(d.id)} className="py-2.5 flex items-center justify-between gap-2">
+                  <div>
+                    <div className="font-medium text-slate-900">{String(d.title)}</div>
+                    <div className="text-slate-500">{String(d.scope)} • {String(d.category_name || 'General')} • {String(d.original_filename)}{d.verified_at ? ` • Verified ${formatDateTime(d.verified_at as string, tz)}` : ''}</div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <StatusBadge status={String(d.verification_status)} />
+                    <a href={`/api/documents/${d.id}/download`} className="text-blue-600 font-medium hover:underline">Download</a>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <StatusBadge status={String(d.verification_status)} />
-                  <a href={`/api/documents/${d.id}/download`} className="text-blue-600 font-medium hover:underline">Download</a>
-                </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
         )}
 
         {tab === 'Payslips' && (
-          <div className="divide-y divide-slate-100 text-xs">
-            {data.payslips.length === 0 ? <p className="text-slate-500">No payslips.</p> : data.payslips.map((p) => (
-              <div key={String(p.id)} className="py-2.5 flex items-center justify-between">
-                <span><strong>{String(p.title)}</strong> ({String(p.pay_month)}/{String(p.pay_year)})</span>
-                <div className="flex items-center gap-2">
-                  <StatusBadge status={String(p.delivery_status)} />
-                  <a href={`/api/payslips/${p.id}/download`} className="text-blue-600 font-medium hover:underline">Download</a>
+          <div className="space-y-3 text-xs">
+            <div><a href="/admin/payslips" className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-medium hover:bg-slate-50 cursor-pointer">Open Payslips Admin</a></div>
+            <div className="divide-y divide-slate-100">
+              {data.payslips.length === 0 ? <p className="text-slate-500">No payslips.</p> : data.payslips.map((p) => (
+                <div key={String(p.id)} className="py-2.5 flex items-center justify-between gap-2">
+                  <div>
+                    <div className="font-medium text-slate-900">{String(p.title)} ({String(p.pay_month)}/{String(p.pay_year)})</div>
+                    <div className="text-slate-500">{String(p.original_filename || '')}</div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <StatusBadge status={String(p.status || p.delivery_status)} />
+                    <StatusBadge status={String(p.delivery_status)} />
+                    <a href={`/api/payslips/${p.id}/download`} className="text-blue-600 font-medium hover:underline">Download</a>
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
         )}
 
@@ -524,6 +571,18 @@ export function AdminEmployeeDetailPage() {
                 </select>
               </div>
             )}
+          </div>
+          <div className="border-t border-slate-200 pt-3">
+            <h4 className="text-xs font-semibold text-slate-900 mb-2">Right to Work / Compliance</h4>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div><label className="block text-xs font-medium mb-1">NI Number</label><input value={editForm.niNumber || ''} onChange={(e) => setEditForm({ ...editForm, niNumber: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" /></div>
+              <div><label className="block text-xs font-medium mb-1">Share Code</label><input value={editForm.shareCode || ''} onChange={(e) => setEditForm({ ...editForm, shareCode: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" /></div>
+              <div><label className="block text-xs font-medium mb-1">Passport Number</label><input value={editForm.passportNumber || ''} onChange={(e) => setEditForm({ ...editForm, passportNumber: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" /></div>
+              <div><label className="block text-xs font-medium mb-1">Passport Expiry</label><input type="date" value={editForm.passportExpiryDate || ''} onChange={(e) => setEditForm({ ...editForm, passportExpiryDate: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" /></div>
+              <div><label className="block text-xs font-medium mb-1">Right to Work Status</label><input value={editForm.rightToWorkStatus || ''} onChange={(e) => setEditForm({ ...editForm, rightToWorkStatus: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" /></div>
+              <div><label className="block text-xs font-medium mb-1">Visa Type</label><input value={editForm.visaType || ''} onChange={(e) => setEditForm({ ...editForm, visaType: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" /></div>
+              <div><label className="block text-xs font-medium mb-1">Visa Expiry</label><input type="date" value={editForm.visaExpiryDate || ''} onChange={(e) => setEditForm({ ...editForm, visaExpiryDate: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" /></div>
+            </div>
           </div>
           <div>
             <label className="block text-xs font-medium mb-1">Admin Notes (internal only)</label>

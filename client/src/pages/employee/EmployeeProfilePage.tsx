@@ -108,6 +108,15 @@ export function EmployeeProfilePage() {
           <div><span className="text-xs text-slate-500 block">Employment Status</span><StatusBadge status={emp.employment_status} /></div>
           <div><span className="text-xs text-slate-500 block">Verification Status</span><StatusBadge status={emp.verification_status} /></div>
         </div>
+        <h3 className="text-xs font-semibold uppercase text-slate-500 mt-5 mb-3">Right to Work / Compliance (View Only)</h3>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
+          <div><span className="text-xs text-slate-500 block">NI Number</span>{emp.ni_number || '—'}</div>
+          <div><span className="text-xs text-slate-500 block">Share Code</span>{emp.share_code || '—'}</div>
+          <div><span className="text-xs text-slate-500 block">Passport Number</span>{emp.passport_number || '—'}</div>
+          <div><span className="text-xs text-slate-500 block">Passport Expiry</span>{emp.passport_expiry_date || '—'}</div>
+          <div><span className="text-xs text-slate-500 block">Right to Work</span>{emp.right_to_work_status || '—'}</div>
+          <div><span className="text-xs text-slate-500 block">Visa</span>{emp.visa_type || '—'} {emp.visa_expiry_date ? `(exp ${emp.visa_expiry_date})` : ''}</div>
+        </div>
       </div>
 
       {/* Editable personal details */}

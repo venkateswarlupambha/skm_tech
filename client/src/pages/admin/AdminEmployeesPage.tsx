@@ -214,15 +214,15 @@ export function AdminEmployeesPage() {
       ) : employees.length === 0 ? (
         <EmptyState title="No employees found" description="Try adjusting filters or add your first employee." />
       ) : (
-        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
+        <div className="bg-white rounded-xl border border-slate-200 shadow-xs">
           <div className="overflow-x-auto">
-            <table className="w-full text-sm text-left">
+            <table className="w-full min-w-[980px] text-sm text-left">
               <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
                 <tr>
                   <th className="px-4 py-3">Employee</th>
                   <th className="px-4 py-3">Department & Title</th>
                   <th className="px-4 py-3">Role / Account</th>
-                  <th className="px-4 py-3">Employment</th>
+                  <th className="px-4 py-3">Status</th>
                   <th className="px-4 py-3">Onboarding</th>
                   <th className="px-4 py-3">Verification</th>
                   <th className="px-4 py-3 text-right">Actions</th>
@@ -230,52 +230,35 @@ export function AdminEmployeesPage() {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {employees.map((emp) => (
-                  <tr key={emp.id} className="hover:bg-slate-50/70">
-                    <td className="px-4 py-3">
-                      <div className="font-semibold text-slate-900">{emp.full_name}</div>
-                      <div className="text-xs text-slate-500">{emp.employee_code} • {emp.email}</div>
+                  <tr key={emp.id} className="hover:bg-slate-50/70 align-top">
+                    <td className="px-4 py-3 max-w-[240px]">
+                      <div className="font-semibold text-slate-900 truncate" title={emp.full_name}>{emp.full_name}</div>
+                      <div className="text-xs text-slate-500 truncate" title={`${emp.employee_code} • ${emp.email}`}>{emp.employee_code} • {emp.email}</div>
+                      {emp.phone && <div className="text-[11px] text-slate-400 truncate">{emp.phone}</div>}
                     </td>
-                    <td className="px-4 py-3">
-                      <div className="text-slate-800">{emp.department_name || '—'}</div>
-                      <div className="text-xs text-slate-500">{emp.job_title || '—'}</div>
+                    <td className="px-4 py-3 max-w-[180px]">
+                      <div className="text-slate-800 truncate" title={emp.department_name || '—'}>{emp.department_name || '—'}</div>
+                      <div className="text-xs text-slate-500 truncate" title={emp.job_title || '—'}>{emp.job_title || '—'}</div>
                     </td>
-                    <td className="px-4 py-3">
-                      <div className="text-xs font-medium text-slate-700">{emp.role_display_name || 'No account'}</div>
-                      {emp.username && <div className="text-xs text-slate-500">@{emp.username}</div>}
+                    <td className="px-4 py-3 max-w-[150px]">
+                      <div className="text-xs font-medium text-slate-700 truncate">{emp.role_display_name || 'No account'}</div>
+                      {emp.username && <div className="text-xs text-slate-500 truncate">@{emp.username}</div>}
                     </td>
-                    <td className="px-4 py-3">
-                      <StatusBadge status={emp.employment_status} />
-                    </td>
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-3 whitespace-nowrap"><StatusBadge status={emp.employment_status} /></td>
+                    <td className="px-4 py-3 whitespace-nowrap">
                       <StatusBadge status={emp.onboarding_status} />
-                      {emp.onboarding_total ? (
-                        <div className="text-[11px] text-slate-500 mt-0.5">
-                          {emp.onboarding_done}/{emp.onboarding_total} tasks
-                        </div>
-                      ) : null}
+                      {emp.onboarding_total ? <div className="text-[11px] text-slate-500 mt-0.5">{emp.onboarding_done}/{emp.onboarding_total} tasks</div> : null}
                     </td>
+                    <td className="px-4 py-3 whitespace-nowrap"><StatusBadge status={emp.verification_status} /></td>
                     <td className="px-4 py-3">
-                      <StatusBadge status={emp.verification_status} />
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <div className="inline-flex items-center gap-2">
+                      <div className="flex justify-end items-center gap-2 whitespace-nowrap">
                         {emp.user_id && (
-                          <button
-                            type="button"
-                            onClick={() => { setResetTarget(emp); setResetForm({ newPassword: '', mustChangePassword: true }); }}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-700 text-xs font-medium cursor-pointer"
-                          >
-                            <KeyRound className="w-3.5 h-3.5" />
-                            Reset Password
+                          <button type="button" onClick={() => { setResetTarget(emp); setResetForm({ newPassword: '', mustChangePassword: true }); }} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-700 text-xs font-medium cursor-pointer">
+                            <KeyRound className="w-3.5 h-3.5" /> Reset
                           </button>
                         )}
-                        <button
-                          type="button"
-                          onClick={() => navigate(`/admin/employees/${emp.id}`)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-700 text-xs font-medium cursor-pointer"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                          Open
+                        <button type="button" onClick={() => navigate(`/admin/employees/${emp.id}`)} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-700 text-xs font-medium cursor-pointer">
+                          <Eye className="w-3.5 h-3.5" /> Open
                         </button>
                       </div>
                     </td>
