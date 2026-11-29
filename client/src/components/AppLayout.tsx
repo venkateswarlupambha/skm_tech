@@ -24,6 +24,7 @@ import {
   X,
   Lock,
   ArrowLeftRight,
+  Search,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch } from '../api/client';
@@ -50,6 +51,7 @@ export function AppLayout({
   const [newPassword, setNewPassword] = useState('');
   const [pwError, setPwError] = useState<string | null>(null);
   const [pwSuccess, setPwSuccess] = useState<string | null>(null);
+  const [globalSearch, setGlobalSearch] = useState('');
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -92,6 +94,15 @@ export function AppLayout({
   const handleLogout = async () => {
     await logout();
     navigate('/login');
+  };
+
+  const handleGlobalSearch = (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = globalSearch.trim();
+    if (!q) return;
+    const base = portal === 'admin' ? '/admin/employees' : '/employee/tasks';
+    navigate(`${base}?q=${encodeURIComponent(q)}`);
+    setMobileOpen(false);
   };
 
   const handlePasswordChange = async (e: React.FormEvent) => {
@@ -229,10 +240,19 @@ export function AppLayout({
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
+            <form onSubmit={handleGlobalSearch} className="hidden md:flex items-center relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-2.5" />
+              <input
+                value={globalSearch}
+                onChange={(e) => setGlobalSearch(e.target.value)}
+                placeholder={portal === 'admin' ? 'Search employees...' : 'Search...'}
+                className="w-56 lg:w-72 pl-8 pr-3 py-1.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </form>
             <button
               type="button"
               onClick={() => navigate(portal === 'admin' ? '/admin/notifications' : '/employee/notifications')}
-              className="relative p-2 rounded-lg text-slate-600 hover:bg-slate-100"
+              className="relative p-2 rounded-lg text-slate-600 hover:bg-slate-100 cursor-pointer"
               title="Notifications"
             >
               <Bell className="w-5 h-5" />
@@ -246,7 +266,7 @@ export function AppLayout({
             <button
               type="button"
               onClick={() => setPwModal(true)}
-              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100"
+              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100 cursor-pointer"
             >
               <Lock className="w-3.5 h-3.5" />
               Password
@@ -255,7 +275,7 @@ export function AppLayout({
             <button
               type="button"
               onClick={handleLogout}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 hover:bg-rose-50 hover:text-rose-700 text-slate-700 transition"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 hover:bg-rose-50 hover:text-rose-700 text-slate-700 transition cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span>Logout</span>

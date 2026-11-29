@@ -19,11 +19,10 @@ export function AdminEmployeesPage() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
-  const [search, setSearch] = useState('');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [search, setSearch] = useState(searchParams.get('q') || '');
   const [deptFilter, setDeptFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
-
-  const [searchParams, setSearchParams] = useSearchParams();
   const [showAdd, setShowAdd] = useState(searchParams.get('action') === 'add');
   const [resetTarget, setResetTarget] = useState<EmployeeRow | null>(null);
   const [resetForm, setResetForm] = useState({ newPassword: '', mustChangePassword: true });
@@ -76,6 +75,11 @@ export function AdminEmployeesPage() {
   useEffect(() => {
     loadData();
   }, [deptFilter, statusFilter]);
+
+  useEffect(() => {
+    const q = searchParams.get('q') || '';
+    setSearch(q);
+  }, [searchParams]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
