@@ -239,14 +239,14 @@ export async function seedDatabase(db: DB, config: AppConfig): Promise<void> {
     if (userCnt === 0) {
       const adminRole = await db.prepare(`SELECT id FROM roles WHERE name = 'admin'`).get() as { id: number };
       const adminDept = await db.prepare(`SELECT id FROM departments WHERE code = 'ADMIN'`).get() as { id: number } | undefined;
-      const passwordHash = hashPassword(config.seedSuperAdminPassword);
+      const passwordHash = hashPassword(config.seedAdminPassword);
 
       const userRes = await db.prepare(
         `INSERT INTO users (username, email, password_hash, role_id, status, must_change_password, created_at, updated_at)
          VALUES (?, ?, ?, ?, 'active', FALSE, ?, ?)`
       ).run(
-        config.seedSuperAdminUsername,
-        config.seedSuperAdminEmail,
+        config.seedAdminUsername,
+        config.seedAdminEmail,
         passwordHash,
         adminRole.id,
         ts,
@@ -257,7 +257,7 @@ export async function seedDatabase(db: DB, config: AppConfig): Promise<void> {
       await db.prepare(
         `INSERT INTO employees (user_id, employee_code, full_name, email, department_id, job_title, employment_type, employment_status, start_date, onboarding_status, verification_status, created_at, updated_at)
          VALUES (?, 'SKM-0001', 'System Administrator', ?, ?, 'Administrator', 'full_time', 'active', ?, 'completed', 'verified', ?, ?)`
-      ).run(userId, config.seedSuperAdminEmail, adminDept?.id ?? null, ts.slice(0, 10), ts, ts);
+      ).run(userId, config.seedAdminEmail, adminDept?.id ?? null, ts.slice(0, 10), ts, ts);
     }
   });
 }

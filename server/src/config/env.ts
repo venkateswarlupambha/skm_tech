@@ -13,9 +13,9 @@ export interface AppConfig {
   maxFailedLogins: number;
   lockoutMinutes: number;
   cookieSecure: boolean;
-  seedSuperAdminUsername: string;
-  seedSuperAdminEmail: string;
-  seedSuperAdminPassword: string;
+  seedAdminUsername: string;
+  seedAdminEmail: string;
+  seedAdminPassword: string;
 }
 
 export function loadConfig(): AppConfig {
@@ -39,8 +39,8 @@ export function loadConfig(): AppConfig {
     maxFailedLogins: Number(process.env.MAX_FAILED_LOGINS || 5),
     lockoutMinutes: Number(process.env.LOCKOUT_MINUTES || 15),
     cookieSecure: process.env.COOKIE_SECURE === 'true',
-    seedSuperAdminUsername: process.env.SEED_SUPER_ADMIN_USERNAME || 'superadmin',
-    seedSuperAdminEmail: process.env.SEED_SUPER_ADMIN_EMAIL || 'superadmin@skmtech.local',
-    seedSuperAdminPassword: process.env.SEED_SUPER_ADMIN_PASSWORD || 'ChangeMe@SKM2026!',
+    seedAdminUsername: process.env.SEED_ADMIN_USERNAME || 'admin1',
+    seedAdminEmail: process.env.SEED_ADMIN_EMAIL || 'admin@skmtech.local',
+    seedAdminPassword: process.env.SEED_ADMIN_PASSWORD || 'Admin@123456',
   };
 }

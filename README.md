@@ -16,7 +16,7 @@ A full-stack, database-backed, role-secured Employee Management Web Application 
 - **Password Hashing**: `crypto.scryptSync` with per-user 16-byte random salt and `timingSafeEqual`.
 - **Sessions**: Cryptographic 32-byte tokens stored as SHA-256 hashes in SQLite `sessions`, issued in `HttpOnly`, `SameSite=Lax` cookies with idle + absolute expiry and accurate `manual_logout` / `session_expired` / `admin_terminated` tracking.
 - **Brute-Force Protection**: Rate limiting on `/api/auth/login` plus configurable per-account failed-attempt lockout.
-- **Role-Based Access Control (RBAC)**: `super_admin`, `admin`, `manager` (department/direct-report scoped), and `employee` (self-service only), enforced server-side on every endpoint.
+- **Role-Based Access Control (RBAC)**: `admin`, `manager` (department/direct-report scoped), and `employee` (self-service only), enforced server-side on every endpoint.
 - **Private Storage**: Documents, payslips, timesheet imports, attachments, and photos are stored outside the webroot in `storage/` and streamed only after server-side ownership/role verification.
 
 ## Quick Start
@@ -29,7 +29,7 @@ A full-stack, database-backed, role-secured Employee Management Web Application 
    ```bash
    npm install
    ```
-3. Seed the database (creates roles, permissions, default `General Shift`, leave types, document categories, onboarding checklist templates, settings, and initial Super Admin):
+3. Seed the database (creates roles, permissions, default `General Shift`, leave types, document categories, onboarding checklist templates, settings, and initial Admin):
    ```bash
    npm run db:seed
    ```
@@ -53,5 +53,5 @@ A full-stack, database-backed, role-secured Employee Management Web Application 
 
 ## Default Bootstrap Login (Fresh Seed Only)
 
-- **Username**: `superadmin` (or `SEED_SUPER_ADMIN_USERNAME` from `.env`)
-- **Password**: `ChangeMe@SKM2026!` (or `SEED_SUPER_ADMIN_PASSWORD` from `.env`) — change immediately after first sign-in.
+- **Username**: `admin1` (or `SEED_ADMIN_USERNAME` from `.env`)
+- **Password**: `Admin@123456` (or `SEED_ADMIN_PASSWORD` from `.env`) — change immediately after first sign-in.
