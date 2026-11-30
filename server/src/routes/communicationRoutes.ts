@@ -175,7 +175,7 @@ export function createCommunicationRoutes(db: DB, config: AppConfig): Router {
 
         await db.prepare(
           `INSERT INTO support_messages (ticket_id, sender_user_id, message, is_internal_note, attachment_path, attachment_name, created_at)
-           VALUES (?, ?, ?, 0, ?, ?, ?)`
+           VALUES (?, ?, ?, FALSE, ?, ?, ?)`
         ).run(tid, auth.userId, data.message, attPath, attName, now);
 
         await notifyAdmins(db, {

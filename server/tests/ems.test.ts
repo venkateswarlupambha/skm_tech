@@ -4,15 +4,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import ExcelJS from 'exceljs';
-import { createDatabase, DB } from '../src/db/database.js';
+import { DB } from '../src/db/database.js';
 import { seedDatabase } from '../src/db/seed.js';
 import { createApp } from '../src/app.js';
 import { AppConfig } from '../src/config/env.js';
 import { ensureStorageBuckets } from '../src/storage/fileStorage.js';
+import { createTestDatabase } from './helpers/testDatabase.js';
 
 describe('SKM TECH EMS — End-to-End API, Workflow & Security Suite', () => {
   let tmpDir: string;
   let db: DB;
+  let cleanupDb: () => Promise<void>;
   let app: ReturnType<typeof createApp>;
   let config: AppConfig;
 
@@ -28,13 +30,16 @@ describe('SKM TECH EMS — End-to-End API, Workflow & Security Suite', () => {
   let emp1PayslipId: number;
   let emp1ShiftId: number;
 
-  beforeAll(() => {
+  beforeAll(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'skm-ems-test-'));
+    const testDb = await createTestDatabase();
+    db = testDb.db;
+    cleanupDb = testDb.cleanup;
     config = {
       port: 0,
       nodeEnv: 'test',
       appOrigin: 'http://localhost:5173',
-      dbPath: path.join(tmpDir, 'test.db'),
+      databaseUrl: testDb.databaseUrl,
       storageDir: path.join(tmpDir, 'storage'),
       backupDir: path.join(tmpDir, 'backups'),
       sessionIdleMinutes: 480,
@@ -42,13 +47,12 @@ describe('SKM TECH EMS — End-to-End API, Workflow & Security Suite', () => {
       maxFailedLogins: 5,
       lockoutMinutes: 15,
       cookieSecure: false,
-      seedSuperAdminUsername: 'superadmin',
-      seedSuperAdminEmail: 'superadmin@skmtech.local',
-      seedSuperAdminPassword: 'ChangeMe@SKM2026!',
+      seedAdminUsername: 'superadmin',
+      seedAdminEmail: 'superadmin@skmtech.local',
+      seedAdminPassword: 'ChangeMe@SKM2026!',
     };
     ensureStorageBuckets(config.storageDir);
-    db = createDatabase(config.dbPath);
-    seedDatabase(db, config);
+    await seedDatabase(db, config);
     app = createApp(db, config);
 
     adminAgent = request.agent(app);
@@ -57,8 +61,8 @@ describe('SKM TECH EMS — End-to-End API, Workflow & Security Suite', () => {
     managerAgent = request.agent(app);
   });
 
-  afterAll(() => {
-    db.close();
+  afterAll(async () => {
+    await cleanupDb();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
@@ -80,7 +84,7 @@ describe('SKM TECH EMS — End-to-End API, Workflow & Security Suite', () => {
       password: 'ChangeMe@SKM2026!',
     });
     expect(loginRes.status).toBe(200);
-    expect(loginRes.body.user.roleName).toBe('super_admin');
+    expect(loginRes.body.user.roleName).toBe('admin');
 
     const meRes = await adminAgent.get('/api/auth/me');
     expect(meRes.status).toBe(200);

@@ -738,7 +738,7 @@ export function createAttendanceRoutes(db: DB): Router {
            SET clock_in_at = ?, clock_out_at = ?, total_break_minutes = ?, total_work_minutes = ?,
                late_minutes = ?, early_departure_minutes = ?,
                status = COALESCE(?, status), notes = COALESCE(?, notes),
-               is_corrected = TRUE, updated_at = ?
+                is_corrected = 1, updated_at = ?
            WHERE id = ?`
         ).run(
           newClockIn,

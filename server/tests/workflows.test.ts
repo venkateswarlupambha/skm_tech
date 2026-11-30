@@ -3,15 +3,17 @@ import request from 'supertest';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { createDatabase, DB } from '../src/db/database.js';
+import { DB } from '../src/db/database.js';
 import { seedDatabase } from '../src/db/seed.js';
 import { createApp } from '../src/app.js';
 import { AppConfig } from '../src/config/env.js';
 import { ensureStorageBuckets } from '../src/storage/fileStorage.js';
+import { createTestDatabase } from './helpers/testDatabase.js';
 
 describe('SKM TECH EMS — Extended Lifecycle, Leave, Tasks, CSV Import, Login Rules & Backup Tests', () => {
   let tmpDir: string;
   let db: DB;
+  let cleanupDb: () => Promise<void>;
   let app: ReturnType<typeof createApp>;
   let config: AppConfig;
   let adminAgent: ReturnType<typeof request.agent>;
@@ -20,11 +22,14 @@ describe('SKM TECH EMS — Extended Lifecycle, Leave, Tasks, CSV Import, Login R
 
   beforeAll(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'skm-ems-ext-'));
+    const testDb = await createTestDatabase();
+    db = testDb.db;
+    cleanupDb = testDb.cleanup;
     config = {
       port: 0,
       nodeEnv: 'test',
       appOrigin: 'http://localhost:5173',
-      dbPath: path.join(tmpDir, 'ext.db'),
+      databaseUrl: testDb.databaseUrl,
       storageDir: path.join(tmpDir, 'storage'),
       backupDir: path.join(tmpDir, 'backups'),
       sessionIdleMinutes: 480,
@@ -32,13 +37,12 @@ describe('SKM TECH EMS — Extended Lifecycle, Leave, Tasks, CSV Import, Login R
       maxFailedLogins: 5,
       lockoutMinutes: 15,
       cookieSecure: false,
-      seedSuperAdminUsername: 'superadmin',
-      seedSuperAdminEmail: 'superadmin@skmtech.local',
-      seedSuperAdminPassword: 'ChangeMe@SKM2026!',
+      seedAdminUsername: 'superadmin',
+      seedAdminEmail: 'superadmin@skmtech.local',
+      seedAdminPassword: 'ChangeMe@SKM2026!',
     };
     ensureStorageBuckets(config.storageDir);
-    db = createDatabase(config.dbPath);
-    seedDatabase(db, config);
+    await seedDatabase(db, config);
     app = createApp(db, config);
 
     adminAgent = request.agent(app);
@@ -68,8 +72,8 @@ describe('SKM TECH EMS — Extended Lifecycle, Leave, Tasks, CSV Import, Login R
     });
   });
 
-  afterAll(() => {
-    db.close();
+  afterAll(async () => {
+    await cleanupDb();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
@@ -138,6 +142,51 @@ describe('SKM TECH EMS — Extended Lifecycle, Leave, Tasks, CSV Import, Login R
     const notifs = await empAgent.get('/api/comms/notifications');
     expect(notifs.body.notifications.length).toBeGreaterThanOrEqual(1);
     expect((await empAgent.post('/api/comms/notifications/read-all')).status).toBe(200);
+  });
+
+  it('Bulk monthly tasks are assigned to selected employees and reject out-of-month dates', async () => {
+    const created = await adminAgent.post('/api/tasks/bulk').send({
+      month: '2026-11',
+      assigneeIds: [empId],
+      tasks: [
+        { title: 'Monthly safety inspection', priority: 'high', dueDate: '2026-11-10' },
+        { title: 'Submit monthly report', description: 'Send to operations', priority: 'low' },
+      ],
+    });
+    expect(created.status).toBe(201);
+    expect(created.body.createdCount).toBe(2);
+    expect(created.body.ids).toHaveLength(2);
+
+    const myTasks = await empAgent.get('/api/tasks/me');
+    const inspection = myTasks.body.tasks.find((t: { title: string }) => t.title === 'Monthly safety inspection');
+    const report = myTasks.body.tasks.find((t: { title: string }) => t.title === 'Submit monthly report');
+    expect(inspection?.due_date).toBe('2026-11-10');
+    expect(report?.due_date).toBe('2026-11-30');
+
+    const invalidDate = await adminAgent.post('/api/tasks/bulk').send({
+      month: '2026-11',
+      assigneeIds: [empId],
+      tasks: [{ title: 'Out of month task', dueDate: '2026-12-01' }],
+    });
+    expect(invalidDate.status).toBe(400);
+    expect(JSON.stringify(invalidDate.body.details)).toContain('Row 1');
+
+    expect((await empAgent.post('/api/tasks/bulk').send({
+      month: '2026-11',
+      assigneeIds: [empId],
+      tasks: [{ title: 'Employee cannot bulk create' }],
+    })).status).toBe(403);
+  });
+
+  it('Employee sign-in notifies admin accounts', async () => {
+    const login = await empAgent.post('/api/auth/login').send({
+      identifier: 'diana',
+      password: 'Password@2001',
+    });
+    expect(login.status).toBe(200);
+
+    const notifications = await adminAgent.get('/api/comms/notifications');
+    expect(notifications.body.notifications.some((n: { title: string }) => n.title === 'Employee Signed In')).toBe(true);
   });
 
   it('Announcements publishing and employee read receipt', async () => {

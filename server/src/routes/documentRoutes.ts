@@ -97,7 +97,7 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
                 title, category_id, folder_name, owner_employee_id, scope,
                 original_filename, stored_path, mime_type, file_size, version,
                 expiry_date, notes, is_private, verification_status, uploaded_by_user_id, created_at, updated_at
-              ) VALUES (?, ?, ?, ?, 'supporting', ?, ?, ?, ?, 1, ?, ?, TRUE, 'submitted', ?, ?, ?)`
+              ) VALUES (?, ?, ?, ?, 'supporting', ?, ?, ?, ?, 1, ?, ?, 1, 'submitted', ?, ?, ?)`
             )
             .run(
               title,

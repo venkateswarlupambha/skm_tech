@@ -5,6 +5,7 @@ import { apiFetch, formatDateTime } from '../../api/client';
 import { Department, EmployeeRow } from '../../types';
 import { AlertBanner, LoadingSpinner, Modal, PageHeader, StatusBadge } from '../../components/UI';
 import { useAuth } from '../../context/AuthContext';
+import { useRefreshOnFocus } from '../../hooks/useRefreshOnFocus';
 
 export function AdminNotificationsPage() {
   const { refreshUser } = useAuth();
@@ -28,8 +29,8 @@ export function AdminNotificationsPage() {
     status: 'published',
   });
 
-  const load = async () => {
-    setLoading(true);
+  const load = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const [nRes, aRes, eRes, dRes] = await Promise.all([
         apiFetch<{ notifications: Array<Record<string, unknown>> }>('/api/comms/notifications'),
@@ -51,6 +52,11 @@ export function AdminNotificationsPage() {
   useEffect(() => {
     load();
   }, []);
+
+  useRefreshOnFocus(async () => {
+    await load(true);
+    await refreshUser();
+  });
 
   const markRead = async (id: number, linkUrl?: string) => {
     await apiFetch(`/api/comms/notifications/${id}/read`, { method: 'POST' });

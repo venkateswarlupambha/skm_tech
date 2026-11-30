@@ -104,9 +104,11 @@ function convertPlaceholders(sql: string): string {
 const BOOL_COLS = new Set([
   'is_system','is_active','is_required','is_completed','must_change_password','require_during_shift',
   'is_default','is_read','crosses_midnight','is_auto_generated','is_resolved','is_late','is_early_departure','is_overnight',
-  'is_available','is_corrected','is_internal_note','is_official','is_paid','is_override','is_primary','is_archived',
+  'is_internal_note','is_official','is_paid','is_primary','is_archived',
   'is_cancelled','is_approved','is_verified','has_attachment','is_billable','is_locked'
 ]);
+
+const INT_BOOL_COLS = new Set(['is_available', 'is_corrected', 'is_private', 'is_override']);
 
 function hasReturning(sql: string): boolean {
   return /\breturning\b/i.test(sql);
@@ -116,21 +118,98 @@ function isInsert(sql: string): boolean {
   return /^\s*insert\b/i.test(sql);
 }
 
+function splitTopLevel(input: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let quoted = false;
+  let start = 0;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    if (quoted) {
+      if (ch === "'") {
+        if (input[i + 1] === "'") i++;
+        else quoted = false;
+      }
+      continue;
+    }
+    if (ch === "'") {
+      quoted = true;
+      continue;
+    }
+    if (ch === '(') depth++;
+    else if (ch === ')') depth--;
+    else if (ch === ',' && depth === 0) {
+      parts.push(input.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(input.slice(start));
+  return parts;
+}
+
+function countPlaceholders(value: string): number {
+  let count = 0;
+  let quoted = false;
+  for (let i = 0; i < value.length; i++) {
+    if (quoted) {
+      if (value[i] === "'") {
+        if (value[i + 1] === "'") i++;
+        else quoted = false;
+      }
+      continue;
+    }
+    if (value[i] === "'") quoted = true;
+    else if (value[i] === '?') count++;
+  }
+  return count;
+}
+
+function findClosingParen(input: string, openIndex: number): number {
+  let depth = 0;
+  let quoted = false;
+  for (let i = openIndex; i < input.length; i++) {
+    const ch = input[i];
+    if (quoted) {
+      if (ch === "'") {
+        if (input[i + 1] === "'") i++;
+        else quoted = false;
+      }
+      continue;
+    }
+    if (ch === "'") quoted = true;
+    else if (ch === '(') depth++;
+    else if (ch === ')') {
+      depth--;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
 function coerceParams(sql: string, params: unknown[]): unknown[] {
   if (!params.length) return params;
   // Build map of placeholder index -> column name
   const colByIdx: Array<string | null> = [];
   // INSERT (col,...) VALUES (?,...)
-  const insertMatch = sql.match(/insert\s+into\s+\S+\s*\(([^)]+)\)\s*values\s*\(([^)]+)\)/i);
+  const insertMatch = /insert\s+into\s+\S+\s*\(([^)]*)\)\s*values\b/i.exec(sql);
   if (insertMatch) {
-    const cols = insertMatch[1].split(',').map((c) => c.trim().replace(/"/g, ''));
-    const vals = insertMatch[2].split(',');
+    const cols = splitTopLevel(insertMatch[1]).map((c) => c.trim().replace(/"/g, ''));
+    let pos = insertMatch.index + insertMatch[0].length;
     let pIdx = 0;
-    for (const v of vals) {
-      if (v.includes('?')) {
-        colByIdx[pIdx] = cols[pIdx] ?? null;
-        pIdx++;
-      }
+    while (pos < sql.length) {
+      while (/\s/.test(sql[pos] ?? '')) pos++;
+      if (sql[pos] !== '(') break;
+      const close = findClosingParen(sql, pos);
+      if (close === -1) break;
+      const values = splitTopLevel(sql.slice(pos + 1, close));
+      values.forEach((value, colIdx) => {
+        const col = cols[colIdx] ?? null;
+        for (let i = 0; i < countPlaceholders(value); i++) colByIdx[pIdx++] = col;
+      });
+      pos = close + 1;
+      while (/\s/.test(sql[pos] ?? '')) pos++;
+      if (sql[pos] !== ',') break;
+      pos++;
     }
   } else {
     // SET col = ?, WHERE col = ?, col = ?
@@ -157,6 +236,9 @@ function coerceParams(sql: string, params: unknown[]): unknown[] {
       if (p === 1 || p === '1') return true;
       if (p === 0 || p === '0') return false;
     }
+    if (col && INT_BOOL_COLS.has(col) && typeof p === 'boolean') {
+      return p ? 1 : 0;
+    }
     return p;
   });
 }
@@ -171,7 +253,16 @@ function prepareWithQueryable(queryable: Queryable, sql: string): PreparedStatem
   let sp = 0;
   const runQuery = async (querySql: string, params: unknown[]) => {
     const coerced = coerceParams(sql, params);
-    if (!isClient) return await queryable.query(querySql, coerced);
+    if (!isClient) {
+      try {
+        return await queryable.query(querySql, coerced);
+      } catch (err: any) {
+        if (isInsertStmt && !returning && err?.code === '42703') {
+          return await queryable.query(converted, coerced);
+        }
+        throw err;
+      }
+    }
     const savepoint = `sp_${++sp}`;
     await queryable.query(`SAVEPOINT ${savepoint}`);
     try {

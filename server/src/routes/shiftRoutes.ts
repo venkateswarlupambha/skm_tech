@@ -956,13 +956,13 @@ export function createShiftRoutes(db: DB): Router {
         ).run(decision, req.auth!.userId, now, reviewNotes, swapId);
 
         if (decision === 'approved' && swap.target_employee_id) {
-          await db.prepare(`UPDATE shift_assignments SET employee_id = ?, is_override = TRUE, updated_at = ? WHERE id = ?`).run(
+          await db.prepare(`UPDATE shift_assignments SET employee_id = ?, is_override = 1, updated_at = ? WHERE id = ?`).run(
             swap.target_employee_id,
             now,
             swap.requester_shift_id
           );
           if (swap.target_shift_id) {
-            await db.prepare(`UPDATE shift_assignments SET employee_id = ?, is_override = TRUE, updated_at = ? WHERE id = ?`).run(
+            await db.prepare(`UPDATE shift_assignments SET employee_id = ?, is_override = 1, updated_at = ? WHERE id = ?`).run(
               swap.requester_employee_id,
               now,
               swap.target_shift_id

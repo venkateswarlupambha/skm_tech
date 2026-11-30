@@ -16,6 +16,7 @@ import {
   SESSION_COOKIE_NAME,
 } from '../middleware/auth.js';
 import { recordAudit } from '../services/auditService.js';
+import { notifyAdmins } from '../services/notificationService.js';
 import { getSetting } from '../services/settingsService.js';
 
 const loginSchema = z.object({
@@ -205,6 +206,15 @@ export function createAuthRoutes(db: DB, config: AppConfig): Router {
         details: `Successful login (${deviceInfo})`,
         ipAddress: ip,
       });
+
+      if (user.role_name === 'employee') {
+        await notifyAdmins(db, {
+          category: 'login',
+          title: 'Employee Signed In',
+          message: `${user.full_name || user.username} (${user.employee_code || user.username}) signed in from ${deviceInfo}.`,
+          linkUrl: '/admin/login-activity',
+        });
+      }
 
       const permRows = await db
         .prepare(

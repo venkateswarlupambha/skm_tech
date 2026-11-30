@@ -4,6 +4,7 @@ import { CheckCheck, Megaphone } from 'lucide-react';
 import { apiFetch, formatDateTime } from '../../api/client';
 import { AlertBanner, LoadingSpinner, PageHeader, StatusBadge } from '../../components/UI';
 import { useAuth } from '../../context/AuthContext';
+import { useRefreshOnFocus } from '../../hooks/useRefreshOnFocus';
 
 export function EmployeeNotificationsPage() {
   const { refreshUser } = useAuth();
@@ -14,8 +15,8 @@ export function EmployeeNotificationsPage() {
   const [search, setSearch] = useState('');
   const [error, setError] = useState<string | null>(null);
 
-  const load = async () => {
-    setLoading(true);
+  const load = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const [nRes, aRes] = await Promise.all([
         apiFetch<{ notifications: Array<Record<string, unknown>> }>('/api/comms/notifications'),
@@ -33,6 +34,11 @@ export function EmployeeNotificationsPage() {
   useEffect(() => {
     load();
   }, []);
+
+  useRefreshOnFocus(async () => {
+    await load(true);
+    await refreshUser();
+  });
 
   const markRead = async (id: number, link?: string) => {
     await apiFetch(`/api/comms/notifications/${id}/read`, { method: 'POST' });

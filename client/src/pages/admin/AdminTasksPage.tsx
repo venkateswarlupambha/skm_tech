@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Trash2, MessageSquare } from 'lucide-react';
+import { Plus, Trash2, MessageSquare, CalendarDays } from 'lucide-react';
 import { apiFetch } from '../../api/client';
 import { Department, EmployeeRow } from '../../types';
 import { AlertBanner, EmptyState, LoadingSpinner, Modal, PageHeader, StatusBadge } from '../../components/UI';
+import { BulkTasksModal } from '../../components/BulkTasksModal';
+import { useRefreshOnFocus } from '../../hooks/useRefreshOnFocus';
 
 export function AdminTasksPage() {
   const [tasks, setTasks] = useState<Array<Record<string, unknown>>>([]);
@@ -14,6 +16,7 @@ export function AdminTasksPage() {
   const [success, setSuccess] = useState<string | null>(null);
 
   const [createOpen, setCreateOpen] = useState(false);
+  const [bulkOpen, setBulkOpen] = useState(false);
   const [commentTask, setCommentTask] = useState<Record<string, unknown> | null>(null);
   const [commentText, setCommentText] = useState('');
 
@@ -27,8 +30,8 @@ export function AdminTasksPage() {
   });
   const [attachment, setAttachment] = useState<File | null>(null);
 
-  const load = async () => {
-    setLoading(true);
+  const load = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const qs = new URLSearchParams();
       if (statusFilter !== 'all') qs.set('status', statusFilter);
@@ -50,6 +53,8 @@ export function AdminTasksPage() {
   useEffect(() => {
     load();
   }, [statusFilter]);
+
+  useRefreshOnFocus(() => load(true));
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -97,9 +102,14 @@ export function AdminTasksPage() {
         title="Task Management"
         subtitle="Create, assign, track deadlines, and collaborate on operational tasks"
         actions={
-          <button type="button" onClick={() => setCreateOpen(true)} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-semibold">
-            <Plus className="w-4 h-4" /> Assign Task
-          </button>
+          <>
+            <button type="button" onClick={() => setBulkOpen(true)} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 text-sm font-semibold">
+              <CalendarDays className="w-4 h-4" /> Bulk Tasks
+            </button>
+            <button type="button" onClick={() => setCreateOpen(true)} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-semibold">
+              <Plus className="w-4 h-4" /> Assign Task
+            </button>
+          </>
         }
       />
       <AlertBanner type="error" message={error} onDismiss={() => setError(null)} />
@@ -218,6 +228,16 @@ export function AdminTasksPage() {
           </div>
         </form>
       </Modal>
+
+      <BulkTasksModal
+        open={bulkOpen}
+        onClose={() => setBulkOpen(false)}
+        employees={employees}
+        onCreated={async (message) => {
+          setSuccess(message);
+          await load();
+        }}
+      />
 
       <Modal open={Boolean(commentTask)} onClose={() => setCommentTask(null)} title="Add Task Comment">
         <form onSubmit={addComment} className="space-y-3">

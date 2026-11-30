@@ -231,9 +231,32 @@ export function createAdminRoutes(db: DB, config: AppConfig): Router {
   router.post('/backup', requireAuth, requireStrictAdmin, async (_req, res, next) => {
     try {
       fs.mkdirSync(config.backupDir, { recursive: true });
-      const filename = `skm_ems_backup_${new Date().toISOString().replace(/[:.]/g, '-')}.db`;
+      const filename = `skm_ems_backup_${new Date().toISOString().replace(/[:.]/g, '-')}.sql`;
       const destPath = path.join(config.backupDir, filename);
-      await db.exec(`VACUUM INTO '${destPath.replace(/'/g, "''")}'`);
+      const tables = await db.query<{ tablename: string }>(
+        `SELECT tablename FROM pg_tables WHERE schemaname = current_schema() ORDER BY tablename`
+      );
+      const lines = ['-- SKM TECH EMS logical backup', 'BEGIN;'];
+      for (const { tablename } of tables) {
+        const rows = await db.query<Record<string, unknown>>(`SELECT * FROM "${tablename.replace(/"/g, '""')}"`);
+        if (rows.length === 0) continue;
+        const columns = Object.keys(rows[0]);
+        const quote = (name: string) => `"${name.replace(/"/g, '""')}"`;
+        const literal = (value: unknown): string => {
+          if (value === null || value === undefined) return 'NULL';
+          if (typeof value === 'number') return String(value);
+          if (typeof value === 'boolean') return value ? 'TRUE' : 'FALSE';
+          const text = typeof value === 'string' ? value : JSON.stringify(value);
+          return `'${text.replace(/'/g, "''")}'`;
+        };
+        lines.push(
+          `INSERT INTO ${quote(tablename)} (${columns.map(quote).join(', ')}) VALUES\n` +
+            rows.map((row) => `(${columns.map((column) => literal(row[column])).join(', ')})`).join(',\n') +
+            ';'
+        );
+      }
+      lines.push('COMMIT;');
+      fs.writeFileSync(destPath, lines.join('\n'));
       await recordAudit(db, {
         actorUserId: _req.auth!.userId,
         action: 'DATABASE_BACKUP_CREATED',

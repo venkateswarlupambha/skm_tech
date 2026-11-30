@@ -18,6 +18,39 @@ import {
 import { recordAudit } from '../services/auditService.js';
 import { notifyAdmins, notifyUsers } from '../services/notificationService.js';
 
+const bulkTaskSchema = z
+  .object({
+    month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Month must be in YYYY-MM format'),
+    assigneeIds: z.array(z.number().int().positive()).min(1, 'Select at least one employee'),
+    tasks: z
+      .array(
+        z.object({
+          title: z.string().trim().min(2).max(200),
+          description: z.string().max(4000).optional().default(''),
+          priority: z.enum(['low', 'medium', 'high', 'urgent']).default('medium'),
+          dueDate: z
+            .string()
+            .regex(/^\d{4}-\d{2}-\d{2}$/, 'Due date must be YYYY-MM-DD')
+            .refine((value) => !Number.isNaN(Date.parse(value)), 'Invalid due date')
+            .nullable()
+            .optional(),
+        })
+      )
+      .min(1, 'Add at least one task')
+      .max(100, 'A maximum of 100 tasks can be created at once'),
+  })
+  .superRefine((data, ctx) => {
+    data.tasks.forEach((task, index) => {
+      if (task.dueDate && !task.dueDate.startsWith(data.month)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['tasks', index, 'dueDate'],
+          message: `Due date must be in ${data.month}`,
+        });
+      }
+    });
+  });
+
 export function createTaskRoutes(db: DB, config: AppConfig): Router {
   const router = Router();
   const uploadAttachment = createUploadMiddleware(config.storageDir, 'attachments', 15 * 1024 * 1024);
@@ -177,7 +210,7 @@ export function createTaskRoutes(db: DB, config: AppConfig): Router {
         const tid = Number(r.lastInsertRowid);
         const insAss = await db.prepare(`INSERT INTO task_assignments (task_id, employee_id, assigned_at) VALUES (?, ?, ?) ON CONFLICT (task_id, employee_id) DO NOTHING`);
         for (const eid of empIds) {
-          insAss.run(tid, eid, now);
+          await insAss.run(tid, eid, now);
         }
 
         if (empIds.length > 0) {
@@ -208,6 +241,100 @@ export function createTaskRoutes(db: DB, config: AppConfig): Router {
       });
 
       res.status(201).json({ id: taskId });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Admin: create several monthly tasks at once for the selected employees
+  router.post('/bulk', requireAuth, requireAdmin, requirePermission('tasks', 'create'), async (req, res, next) => {
+    try {
+      const parsed = bulkTaskSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: 'Validation failed',
+          details: parsed.error.issues.map((issue) => ({
+            path: issue.path.join('.'),
+            message: issue.path[0] === 'tasks' && typeof issue.path[1] === 'number'
+              ? `Row ${issue.path[1] + 1}: ${issue.message}`
+              : issue.message,
+          })),
+        });
+        return;
+      }
+
+      const data = parsed.data;
+      const auth = req.auth!;
+      const empIds = [...new Set(data.assigneeIds)];
+      const scope = await getManagedEmployeeScope(db, auth);
+      if (scope && empIds.some((id) => !scope.includes(id))) {
+        res.status(403).json({ error: 'Access denied to one or more selected employees' });
+        return;
+      }
+
+      const placeholders = empIds.map(() => '?').join(',');
+      const active = await db
+        .prepare(`SELECT id FROM employees WHERE id IN (${placeholders}) AND employment_status = 'active'`)
+        .all(...empIds) as { id: number }[];
+      if (active.length !== empIds.length) {
+        const found = new Set(active.map((e) => e.id));
+        res.status(400).json({ error: `Unknown or inactive employee(s): ${empIds.filter((id) => !found.has(id)).join(', ')}` });
+        return;
+      }
+
+      const [year, month] = data.month.split('-').map(Number);
+      const lastDay = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
+      const now = nowIso();
+
+      const ids = await withTransaction(db, async (tx) => {
+        const created: number[] = [];
+        const insTask = tx.prepare(
+          `INSERT INTO tasks (title, description, priority, status, due_date, department_id, created_by_user_id, created_at, updated_at)
+           VALUES (?, ?, ?, 'to_do', ?, ?, ?, ?, ?)`
+        );
+        const insAssignment = tx.prepare(
+          `INSERT INTO task_assignments (task_id, employee_id, assigned_at) VALUES (?, ?, ?) ON CONFLICT (task_id, employee_id) DO NOTHING`
+        );
+
+        for (const task of data.tasks) {
+          const result = await insTask.run(
+            task.title,
+            task.description,
+            task.priority,
+            task.dueDate || lastDay,
+            null,
+            auth.userId,
+            now,
+            now
+          );
+          const taskId = Number(result.lastInsertRowid);
+          for (const empId of empIds) {
+            await insAssignment.run(taskId, empId, now);
+          }
+          created.push(taskId);
+          await recordAudit(tx, {
+            actorUserId: auth.userId,
+            action: 'TASK_CREATED',
+            entityType: 'task',
+            entityId: taskId,
+            details: `Bulk created task "${task.title}" for ${empIds.length} assignee(s) in ${data.month}`,
+            ipAddress: req.ip || '',
+          });
+        }
+
+        const users = await tx
+          .prepare(`SELECT DISTINCT user_id FROM employees WHERE id IN (${placeholders}) AND user_id IS NOT NULL`)
+          .all(...empIds) as { user_id: number }[];
+        await notifyUsers(tx, users.map((u) => u.user_id), {
+          category: 'task',
+          title: 'Monthly Tasks Assigned',
+          message: `You were assigned ${created.length} task${created.length === 1 ? '' : 's'} for ${data.month}.`,
+          linkUrl: '/employee/tasks',
+        });
+        return created;
+      });
+
+      res.status(201).json({ createdCount: ids.length, ids, month: data.month, assigneeCount: empIds.length });
     } catch (err) {
       next(err);
     }

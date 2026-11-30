@@ -29,6 +29,7 @@ const BADGE_VARIANTS: Record<string, string> = {
   scheduled: 'bg-blue-50 text-blue-700 border-blue-200',
   assigned: 'bg-blue-50 text-blue-700 border-blue-200',
   viewed: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+  login: 'bg-indigo-50 text-indigo-700 border-indigo-200',
   downloaded: 'bg-emerald-50 text-emerald-700 border-emerald-200',
 
   rejected: 'bg-rose-50 text-rose-700 border-rose-200',

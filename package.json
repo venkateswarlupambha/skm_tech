@@ -14,8 +14,8 @@
     "start": "NODE_ENV=production node --env-file=.env dist/server/index.js",
     "db:seed": "tsx --env-file=.env server/src/db/seed.ts",
     "db:backup": "tsx --env-file=.env server/src/scripts/backup.ts",
-    "test": "vitest run",
-    "test:watch": "vitest",
+    "test": "node --env-file=.env ./node_modules/vitest/vitest.mjs run",
+    "test:watch": "node --env-file=.env ./node_modules/vitest/vitest.mjs",
     "typecheck": "tsc -p server/tsconfig.json --noEmit && tsc -p client/tsconfig.json --noEmit"
   },
   "dependencies": {

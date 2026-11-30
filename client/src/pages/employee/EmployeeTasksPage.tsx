@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { MessageSquare } from 'lucide-react';
 import { apiFetch } from '../../api/client';
 import { AlertBanner, EmptyState, LoadingSpinner, Modal, PageHeader, StatusBadge } from '../../components/UI';
+import { useRefreshOnFocus } from '../../hooks/useRefreshOnFocus';
 
 export function EmployeeTasksPage() {
   const [tasks, setTasks] = useState<Array<Record<string, unknown>>>([]);
@@ -12,8 +13,8 @@ export function EmployeeTasksPage() {
   const [comment, setComment] = useState('');
   const [file, setFile] = useState<File | null>(null);
 
-  const load = async () => {
-    setLoading(true);
+  const load = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const res = await apiFetch<{ tasks: Array<Record<string, unknown>> }>('/api/tasks/me');
       setTasks(res.tasks);
@@ -27,6 +28,8 @@ export function EmployeeTasksPage() {
   useEffect(() => {
     load();
   }, []);
+
+  useRefreshOnFocus(() => load(true));
 
   const updateStatus = async (taskId: number, status: string) => {
     await apiFetch(`/api/tasks/${taskId}`, { method: 'PUT', body: JSON.stringify({ status }) });
