@@ -609,4 +609,78 @@ CREATE TABLE IF NOT EXISTS app_settings (
   updated_by_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
   updated_at TEXT NOT NULL
 );
+
+-- 40. Recruitment: Job Openings
+CREATE TABLE IF NOT EXISTS job_openings (
+  id BIGSERIAL PRIMARY KEY,
+  title TEXT NOT NULL,
+  department_id BIGINT REFERENCES departments(id) ON DELETE SET NULL,
+  location TEXT NOT NULL DEFAULT '',
+  employment_type TEXT NOT NULL DEFAULT 'full_time' CHECK (employment_type IN ('full_time', 'part_time', 'contract', 'intern', 'temporary')),
+  openings_count INTEGER NOT NULL DEFAULT 1,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('draft', 'open', 'on_hold', 'closed', 'filled')),
+  description TEXT NOT NULL DEFAULT '',
+  salary_min NUMERIC,
+  salary_max NUMERIC,
+  hiring_manager_employee_id BIGINT REFERENCES employees(id) ON DELETE SET NULL,
+  target_date TEXT,
+  created_by_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_job_openings_status ON job_openings(status);
+
+-- 41. Recruitment: Candidates
+CREATE TABLE IF NOT EXISTS candidates (
+  id BIGSERIAL PRIMARY KEY,
+  job_opening_id BIGINT REFERENCES job_openings(id) ON DELETE SET NULL,
+  full_name TEXT NOT NULL,
+  email TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT '',
+  current_title TEXT NOT NULL DEFAULT '',
+  experience_years NUMERIC,
+  expected_salary NUMERIC,
+  source TEXT NOT NULL DEFAULT 'other' CHECK (source IN ('referral', 'website', 'linkedin', 'job_board', 'agency', 'walk_in', 'other')),
+  stage TEXT NOT NULL DEFAULT 'new' CHECK (stage IN ('new', 'screening', 'interview', 'offer', 'hired', 'rejected')),
+  rating INTEGER NOT NULL DEFAULT 0 CHECK (rating BETWEEN 0 AND 5),
+  notes TEXT NOT NULL DEFAULT '',
+  rejection_reason TEXT NOT NULL DEFAULT '',
+  employee_id BIGINT REFERENCES employees(id) ON DELETE SET NULL,
+  stage_changed_at TEXT NOT NULL,
+  hired_at TEXT,
+  created_by_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_candidates_stage ON candidates(stage);
+CREATE INDEX IF NOT EXISTS idx_candidates_job ON candidates(job_opening_id);
+
+-- 42. Recruitment: Candidate Timeline
+CREATE TABLE IF NOT EXISTS candidate_activities (
+  id BIGSERIAL PRIMARY KEY,
+  candidate_id BIGINT NOT NULL REFERENCES candidates(id) ON DELETE CASCADE,
+  activity_type TEXT NOT NULL CHECK (activity_type IN ('created', 'note', 'stage_change', 'interview', 'converted', 'updated')),
+  content TEXT NOT NULL DEFAULT '',
+  actor_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_candidate_activities_candidate ON candidate_activities(candidate_id, created_at);
+
+-- 43. Recruitment: Interviews
+CREATE TABLE IF NOT EXISTS candidate_interviews (
+  id BIGSERIAL PRIMARY KEY,
+  candidate_id BIGINT NOT NULL REFERENCES candidates(id) ON DELETE CASCADE,
+  scheduled_at TEXT NOT NULL,
+  duration_minutes INTEGER NOT NULL DEFAULT 45,
+  interviewer_employee_id BIGINT REFERENCES employees(id) ON DELETE SET NULL,
+  mode TEXT NOT NULL DEFAULT 'video' CHECK (mode IN ('in_person', 'phone', 'video')),
+  location TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'scheduled' CHECK (status IN ('scheduled', 'completed', 'cancelled', 'no_show')),
+  feedback TEXT NOT NULL DEFAULT '',
+  rating INTEGER NOT NULL DEFAULT 0 CHECK (rating BETWEEN 0 AND 5),
+  created_by_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_candidate_interviews_time ON candidate_interviews(scheduled_at);
 `;

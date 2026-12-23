@@ -60,7 +60,7 @@ export function AppLayout({
   const adminNav: NavItem[] = [
     { to: '/admin/dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { to: '/admin/employees', label: 'Employees', icon: Users },
-    { to: '/admin/hiring', label: 'Hiring & Onboarding', icon: UserPlus },
+    { to: '/admin/hiring', label: 'Hiring', icon: UserPlus },
     { to: '/admin/attendance', label: 'Attendance', icon: Clock },
     { to: '/admin/login-activity', label: 'Login Activity', icon: KeyRound },
     { to: '/admin/calendar', label: 'Calendar & Rota', icon: CalendarDays },

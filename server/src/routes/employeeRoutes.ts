@@ -23,42 +23,7 @@ import {
   sendPrivateFile,
 } from '../storage/fileStorage.js';
 import { getSetting } from '../services/settingsService.js';
-
-const createEmployeeSchema = z.object({
-  employeeCode: z.string().trim().min(2).max(40).optional(),
-  fullName: z.string().trim().min(2).max(150),
-  email: z.string().trim().email().max(200),
-  phone: z.string().trim().max(40).optional().default(''),
-  address: z.string().trim().max(500).optional().default(''),
-  emergencyContactName: z.string().trim().max(150).optional().default(''),
-  emergencyContactPhone: z.string().trim().max(40).optional().default(''),
-  emergencyContactRelation: z.string().trim().max(80).optional().default(''),
-  niNumber: z.string().trim().max(40).optional().default(''),
-  shareCode: z.string().trim().max(40).optional().default(''),
-  passportNumber: z.string().trim().max(60).optional().default(''),
-  passportExpiryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
-  rightToWorkStatus: z.string().trim().max(120).optional().default(''),
-  visaType: z.string().trim().max(120).optional().default(''),
-  visaExpiryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
-  departmentId: z.number().int().positive().nullable().optional(),
-  jobTitle: z.string().trim().max(120).optional().default(''),
-  managerEmployeeId: z.number().int().positive().nullable().optional(),
-  employmentType: z
-    .enum(['full_time', 'part_time', 'contract', 'intern', 'temporary'])
-    .default('full_time'),
-  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  endDate: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/)
-    .nullable()
-    .optional(),
-  onboardingStatus: z.enum(['pending', 'in_progress', 'completed', 'on_hold']).default('pending'),
-  adminNotes: z.string().max(2000).optional().default(''),
-  createAccount: z.boolean().default(true),
-  username: z.string().trim().min(3).max(80).optional(),
-  password: z.string().min(8).max(200).optional(),
-  roleName: z.enum(['admin', 'manager', 'employee']).default('employee'),
-});
+import { createEmployeeRecord, createEmployeeSchema } from '../services/employeeService.js';
 
 const updateEmployeeSchema = z.object({
   employeeCode: z.string().trim().min(2).max(40).optional(),
@@ -507,117 +472,11 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
   router.post('/', requireAuth, requireStrictAdmin, requirePermission('employees', 'create'), async (req, res, next) => {
     try {
       const data = createEmployeeSchema.parse(req.body);
-      const auth = req.auth!;
-      const now = nowIso();
-
-      if (data.roleName && !['admin', 'manager', 'employee'].includes(data.roleName)) {
-        res.status(400).json({ error: 'Invalid role' });
-        return;
-      }
       if (data.createAccount && (!data.username || !data.password)) {
         res.status(400).json({ error: 'Username and initial password are required when creating an account' });
         return;
       }
-
-      const employeeId = await withTransaction(db, async () => {
-        let userId: number | null = null;
-        if (data.createAccount && data.username && data.password) {
-          const role = await db.prepare(`SELECT id FROM roles WHERE name = ?`).get(data.roleName) as
-            | { id: number }
-            | undefined;
-          if (!role) throw new Error('Invalid role');
-
-          const passwordHash = hashPassword(data.password);
-          const uRes = await db
-        .prepare(
-              `INSERT INTO users (username, email, password_hash, role_id, status, must_change_password, created_at, updated_at)
-               VALUES (?, ?, ?, ?, 'active', TRUE, ?, ?)`
-            )
-            .run(data.username, data.email, passwordHash, role.id, now, now);
-          userId = Number(uRes.lastInsertRowid);
-        }
-
-        const nextSeq =
-          (await db.prepare(`SELECT COALESCE(MAX(id), 0) + 1 AS n FROM employees`).get() as { n: number }).n;
-        const empCode = data.employeeCode || `SKM-${String(nextSeq).padStart(4, '0')}`;
-
-        const eRes = await db
-        .prepare(
-            `INSERT INTO employees (
-              user_id, employee_code, full_name, email, phone, address,
-              emergency_contact_name, emergency_contact_phone, emergency_contact_relation,
-              ni_number, share_code, passport_number, passport_expiry_date, right_to_work_status, visa_type, visa_expiry_date,
-              department_id, job_title, manager_employee_id, employment_type, employment_status,
-              start_date, end_date, onboarding_status, verification_status, admin_notes, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, 'not_submitted', ?, ?, ?)`
-          )
-          .run(
-            userId,
-            empCode,
-            data.fullName,
-            data.email,
-            data.phone,
-            data.address,
-            data.emergencyContactName,
-            data.emergencyContactPhone,
-            data.emergencyContactRelation,
-            data.niNumber || '',
-            data.shareCode || '',
-            data.passportNumber || '',
-            data.passportExpiryDate ?? null,
-            data.rightToWorkStatus || '',
-            data.visaType || '',
-            data.visaExpiryDate ?? null,
-            data.departmentId ?? null,
-            data.jobTitle,
-            data.managerEmployeeId ?? null,
-            data.employmentType,
-            data.startDate,
-            data.endDate ?? null,
-            data.onboardingStatus,
-            data.adminNotes,
-            now,
-            now
-          );
-        const newEmpId = Number(eRes.lastInsertRowid);
-
-        // Generate onboarding checklist items from active templates
-        const templates = await db
-        .prepare(`SELECT * FROM onboarding_checklist_templates WHERE is_active = TRUE ORDER BY sort_order ASC, id ASC`)
-          .all() as { id: number; title: string; description: string; is_required: number; sort_order: number }[];
-        const insertOb = await db.prepare(
-          `INSERT INTO employee_onboarding_items (employee_id, template_id, title, description, is_required, is_completed, sort_order)
-           VALUES (?, ?, ?, ?, ?, FALSE, ?)`
-        );
-        for (const tpl of templates) {
-          insertOb.run(newEmpId, tpl.id, tpl.title, tpl.description, tpl.is_required, tpl.sort_order);
-        }
-
-        await db.prepare(
-          `INSERT INTO employment_history (employee_id, event_type, effective_date, details, new_data_json, actor_user_id, created_at)
-           VALUES (?, 'hired', ?, ?, ?, ?, ?)`
-        ).run(
-          newEmpId,
-          data.startDate,
-          `Hired as ${data.jobTitle || 'Employee'} (${empCode})`,
-          JSON.stringify({ employeeCode: empCode, departmentId: data.departmentId, roleName: data.roleName }),
-          auth.userId,
-          now
-        );
-
-        await recordAudit(db, {
-          actorUserId: auth.userId,
-          action: 'EMPLOYEE_HIRED',
-          entityType: 'employee',
-          entityId: newEmpId,
-          details: `Hired employee ${data.fullName} (${empCode})`,
-          newValue: { employeeCode: empCode, email: data.email, roleName: data.roleName },
-          ipAddress: req.ip || '',
-        });
-
-        return newEmpId;
-      });
-
+      const employeeId = await createEmployeeRecord(db, data, req.auth!.userId, req.ip || '');
       const created = await db.prepare(`SELECT * FROM employees WHERE id = ?`).get(employeeId);
       res.status(201).json({ employee: created });
     } catch (err) {
