@@ -21,6 +21,7 @@ export interface AuthUser {
   fullName: string;
   departmentId: number | null;
   mustChangePassword: boolean;
+  tourCompletedAt?: string | null;
   lastLoginAt?: string | null;
   lastLogoutAt?: string | null;
   permissions: string[];

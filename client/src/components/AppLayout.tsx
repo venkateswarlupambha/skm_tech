@@ -4,11 +4,12 @@ import {
   LayoutDashboard, Users, UserPlus, Clock, KeyRound, CalendarDays, FileSpreadsheet,
   CalendarOff, CheckSquare, FolderLock, Receipt, Bell, LifeBuoy, BarChart3, ShieldCheck,
   History, Settings, User, LogOut, Menu, X, Lock, Search, Inbox, FileUp, Building2,
-  CreditCard, ChevronDown, CircleUserRound,
+  CreditCard, ChevronDown, CircleUserRound, BookOpen, PlayCircle,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch, companyInitials } from '../api/client';
 import { AlertBanner, Modal } from './UI';
+import { GuidedTour, START_TOUR_EVENT } from './GuidedTour';
 
 interface NavItem {
   to: string;
@@ -40,6 +41,7 @@ const PAGE_TITLES: Array<[RegExp, string]> = [
   [/^\/login-activity/, 'Login activity'],
   [/^\/settings/, 'Settings'],
   [/^\/billing/, 'Company & billing'],
+  [/^\/help/, 'Help Centre'],
   [/^\/my\/?$/, 'My space'],
   [/^\/my\//, 'My space'],
 ];
@@ -145,6 +147,11 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     });
   }
 
+  sections.push({
+    label: 'Help',
+    items: [{ to: '/help', label: 'Help Centre & guides', icon: BookOpen }],
+  });
+
   const handleLogout = async () => {
     setProfileOpen(false);
     await logout();
@@ -242,6 +249,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                   <NavLink
                     key={item.to}
                     to={item.to}
+                    data-tour-nav={item.to}
                     end={item.to === '/my' || item.to === '/dashboard'}
                     onClick={() => setMobileOpen(false)}
                     className={({ isActive }) =>
@@ -329,7 +337,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2">
-            <form onSubmit={handleGlobalSearch} className="hidden md:flex items-center relative" role="search">
+            <form onSubmit={handleGlobalSearch} data-tour="search" className="hidden md:flex items-center relative" role="search">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 pointer-events-none" />
               <input
                 value={globalSearch}
@@ -360,6 +368,17 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
 
             <button
               type="button"
+              onClick={() => navigate('/help')}
+              className="relative p-2.5 rounded-xl text-slate-600 hover:bg-slate-100 cursor-pointer"
+              aria-label="Help Centre"
+              title="Help Centre & guides"
+            >
+              <BookOpen className="w-5 h-5" />
+            </button>
+
+            <button
+              type="button"
+              data-tour="notifications"
               onClick={() => navigate('/notifications')}
               className="relative p-2.5 rounded-xl text-slate-600 hover:bg-slate-100 cursor-pointer"
               aria-label={unreadNotifications > 0 ? `Notifications, ${unreadNotifications} unread` : 'Notifications'}
@@ -404,6 +423,17 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                       <CreditCard className="w-4 h-4 text-slate-400" /> Company & billing
                     </button>
                   )}
+                  <button type="button" role="menuitem" onClick={() => { setProfileOpen(false); navigate('/help'); }} className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50 cursor-pointer">
+                    <BookOpen className="w-4 h-4 text-slate-400" /> Help Centre & guides
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => { setProfileOpen(false); window.dispatchEvent(new Event(START_TOUR_EVENT)); }}
+                    className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <PlayCircle className="w-4 h-4 text-slate-400" /> Take the tour
+                  </button>
                   <button type="button" role="menuitem" onClick={() => { setProfileOpen(false); setPwModal(true); }} className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50 cursor-pointer">
                     <Lock className="w-4 h-4 text-slate-400" /> Change password
                   </button>
@@ -453,6 +483,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           })}
         </nav>
       </div>
+
+      <GuidedTour />
 
       <Modal open={pwModal} onClose={() => setPwModal(false)} title="Change password">
         <AlertBanner type="error" message={pwError} onDismiss={() => setPwError(null)} />

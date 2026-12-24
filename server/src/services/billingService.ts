@@ -11,6 +11,7 @@ import {
   type CompanyPlan,
 } from '../config/plans.js';
 import { countEmployees, getCompanyById, trialExpired, type CompanyRow } from './companyService.js';
+import { runWithRlsBypass, runWithTenant } from '../db/tenantContext.js';
 
 /**
  * Stripe Billing (Phase 3). Implemented directly against the Stripe REST API
@@ -449,7 +450,10 @@ export async function handleStripeEvent(
   const object = event?.data?.object ?? {};
   const eventId = typeof event?.id === 'string' ? event.id : undefined;
 
-  // Resolve company first so the idempotency record carries company_id.
+  // RLS: company resolution is allowlisted bypass (signature already verified
+  // by the route; company unknown until Stripe ids are matched). All writes
+  // below then run under that company's tenant context.
+  return runWithRlsBypass('Stripe webhook company resolution', async () => {
   let company: CompanyRow | undefined;
   if (type === 'checkout.session.completed') {
     company = await findCompanyForStripe(db, {
@@ -475,6 +479,9 @@ export async function handleStripeEvent(
     if (!fresh) return { handled: false, duplicate: true, companyId: company?.id, type };
   }
   if (!company) return { handled: false, type };
+  const resolvedCompany = company;
+  return runWithTenant(resolvedCompany.id, async () => {
+  const company = resolvedCompany;
 
   if (type === 'checkout.session.completed') {
     let sub = typeof object.subscription === 'object' ? object.subscription : null;
@@ -549,4 +556,6 @@ export async function handleStripeEvent(
     return { handled: false, companyId: company.id, type };
   }
   return { handled: true, companyId: company.id, type };
+  });
+  });
 }

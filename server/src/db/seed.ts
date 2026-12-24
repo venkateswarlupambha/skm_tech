@@ -1,4 +1,5 @@
 import { DB, withTransaction } from '../db/database.js';
+import { runWithRlsBypass } from './tenantContext.js';
 import { AppConfig } from '../config/env.js';
 import { nowIso } from '../config/timezone.js';
 import { hashPassword } from '../utils/crypto.js';
@@ -257,6 +258,11 @@ export async function seedCompanyDefaults(
 }
 
 export async function seedDatabase(db: DB, config: AppConfig): Promise<void> {
+  // Seeding is a system/bootstrap job: explicit allowlisted RLS bypass.
+  return runWithRlsBypass('database seed (system bootstrap)', () => seedDatabaseInner(db, config));
+}
+
+async function seedDatabaseInner(db: DB, config: AppConfig): Promise<void> {
   const ts = nowIso();
 
   await withTransaction(db, async (db) => {

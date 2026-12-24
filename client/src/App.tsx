@@ -8,6 +8,7 @@ const LoginPage = React.lazy(() => import('./pages/LoginPage').then((m) => ({ de
 const SignupPage = React.lazy(() => import('./pages/SignupPage').then((m) => ({ default: m.SignupPage })));
 const SetPasswordPage = React.lazy(() => import('./pages/SetPasswordPage').then((m) => ({ default: m.SetPasswordPage })));
 const ForgotPasswordPage = React.lazy(() => import('./pages/SetPasswordPage').then((m) => ({ default: m.ForgotPasswordPage })));
+const HelpPage = React.lazy(() => import('./pages/HelpPage').then((m) => ({ default: m.HelpPage })));
 
 // Company-wide screens (owner / admin / manager)
 const AdminDashboardPage = React.lazy(() => import('./pages/admin/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage })));
@@ -82,6 +83,33 @@ function Protected({
   );
 }
 
+/** Help is readable signed-out (landing footer) and role-aware signed-in. */
+function HelpRoute() {
+  const { user, loading } = useAuth();
+  if (loading) return <LoadingSpinner label="Loading…" />;
+  if (user) {
+    return (
+      <AppLayout>
+        <Lazy><HelpPage /></Lazy>
+      </AppLayout>
+    );
+  }
+  return (
+    <div className="min-h-screen bg-[#f6f7f9]">
+      <header className="bg-white border-b border-slate-200 px-4 sm:px-6 h-16 flex items-center justify-between">
+        <a href="/" className="font-bold text-slate-900">SKM People</a>
+        <span className="flex gap-4 text-sm font-medium">
+          <a href="/login" className="text-slate-600 hover:text-slate-900">Sign in</a>
+          <a href="/signup" className="text-brand hover:underline">Create company</a>
+        </span>
+      </header>
+      <main className="p-4 sm:p-6 lg:p-8 max-w-[1100px] mx-auto">
+        <Lazy><HelpPage /></Lazy>
+      </main>
+    </div>
+  );
+}
+
 function DashboardHome() {
   const { canManagePeople } = useAuth();
   return canManagePeople ? <AdminDashboardPage /> : <EmployeeDashboardPage />;
@@ -141,6 +169,10 @@ export function App() {
           <Route path="/signup" element={<Lazy><SignupPage /></Lazy>} />
           <Route path="/set-password" element={<Lazy><SetPasswordPage /></Lazy>} />
           <Route path="/forgot-password" element={<Lazy><ForgotPasswordPage /></Lazy>} />
+
+          {/* Help Centre — public, role-aware when signed in */}
+          <Route path="/help" element={<HelpRoute />} />
+          <Route path="/help/:slug" element={<HelpRoute />} />
 
           {/* Everyone */}
           <Route path="/dashboard" element={<Protected><DashboardHome /></Protected>} />

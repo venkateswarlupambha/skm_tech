@@ -16,6 +16,7 @@ import {
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { apiFetch, formatDateTime, formatUkDate } from '../../api/client';
 import { LoadingSpinner, PageHeader, StatCard, StatusBadge, AlertBanner } from '../../components/UI';
+import { ExpiryCard, ExpiryItem } from '../../components/ExpiryCard';
 import { useAuth } from '../../context/AuthContext';
 
 interface DashboardData {
@@ -44,6 +45,7 @@ interface DashboardData {
     failedLoginAttempts24h: number;
   };
   lists: {
+    expiries?: ExpiryItem[];
     upcomingShifts: Array<Record<string, string | number>>;
     upcomingHolidays: Array<Record<string, string | number>>;
     recentLoginActivity: Array<Record<string, string | number | null>>;
@@ -182,6 +184,8 @@ export function AdminDashboardPage() {
           </ol>
         </section>
       )}
+
+      <ExpiryCard items={lists.expiries ?? []} variant="admin" />
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-6">
         <div className="card p-4">

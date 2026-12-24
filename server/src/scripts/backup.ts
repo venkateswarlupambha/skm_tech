@@ -9,7 +9,8 @@ function main() {
   fs.mkdirSync(config.backupDir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const destPath = path.join(config.backupDir, `skm_ems_${stamp}.dump`);
-  execFileSync('pg_dump', ['--format=custom', '--file', destPath, config.databaseUrl], { stdio: 'inherit' });
+  // pg_dump needs a role that can read every tenant: prefer the migration/owner URL.
+  execFileSync('pg_dump', ['--format=custom', '--file', destPath, config.migrationDatabaseUrl || config.databaseUrl], { stdio: 'inherit' });
   console.log(`Backup written: ${destPath}`);
 }
 

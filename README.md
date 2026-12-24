@@ -124,9 +124,8 @@ company. Existing single-company data is migrated into a default company
 migration is idempotent. One login account belongs to exactly one company —
 `users.email`/`username` stay globally unique, so login needs no company
 selector. Roles/permissions are global reference data shared by all
-companies. Isolation is enforced in the application layer; enabling Postgres
-row-level security is recommended as defence-in-depth before exposing the
-database to any other client.
+companies. Isolation is enforced in the application layer AND by Postgres
+Row-Level Security (see next section) as defence-in-depth.
 
 - **Owner sign-up:** `POST /api/auth/signup {companyName, fullName, email,
   password, brandColor?, employeeCount?}` creates the company with UK
@@ -185,8 +184,77 @@ payment is taken. To go live:
    switching to live keys. Never commit or share secret keys.
 
 
+## Row-Level Security (RLS) & database roles
+
+Tenant isolation is enforced twice: app-layer `company_id` filters, and
+Postgres RLS policies on every tenant table (plus `companies` and
+`billing_events`), enabled + `FORCE`d idempotently on startup. Policy:
+
+```sql
+company_id = NULLIF(current_setting('app.current_company_id', true), '')::bigint
+OR current_setting('app.bypass_rls', true) = 'on'
+```
+
+- The server sets `app.current_company_id` from the authenticated session on
+  **every** query, inside a short transaction using `set_config(..., true)`
+  (SET LOCAL), so it is connection-pool safe and can never leak to the next
+  request. Unset context matches **nothing** (fail closed).
+- Cross-tenant bypass (`app.bypass_rls='on'`) is used only by an explicit
+  allowlist, each call site carrying a reason — grep `runWithRlsBypass`:
+  session resolution, login, owner signup, invite validate/accept,
+  forgot-password, signed-out public branding/logo (default company only),
+  Stripe webhook company resolution (writes then run under that company's
+  context), migrations and seed. Reminders/imports run under the signed-in
+  admin's company context. `roles`/`permissions` are readable reference data,
+  writable only via bypass.
+- **Important:** superusers and `BYPASSRLS` roles ignore RLS even with
+  `FORCE`. Supabase's default `postgres` role bypasses, so for real
+  enforcement the app must connect as a dedicated **non-owner** role:
+
+```sql
+-- Run once in Supabase SQL editor (choose a strong password; store it only
+-- in your hosting env vars, never in chat/git):
+CREATE ROLE skm_app LOGIN PASSWORD '<strong-password>' NOSUPERUSER NOBYPASSRLS;
+GRANT USAGE ON SCHEMA public TO skm_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO skm_app;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO skm_app;
+-- Future tables created by migrations:
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO skm_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
+  GRANT USAGE, SELECT ON SEQUENCES TO skm_app;
+```
+
+  Then set two connection strings in hosting env:
+  `DATABASE_URL` = `skm_app` role (runtime; via Supabase pooler use
+  username `skm_app.<project-ref>`), and `MIGRATION_DATABASE_URL` = the
+  existing owner/`postgres` string (used only for startup migrations, seed
+  and `npm run db:backup`). Startup logs an `[RLS WARNING]` if the runtime
+  role would bypass policies.
+- **Safe rollout on the existing deployment:** deploy this code first with
+  the current `DATABASE_URL` (policies are created; app keeps working —
+  warning logged). Then create `skm_app`, set `MIGRATION_DATABASE_URL` to
+  the old string and `DATABASE_URL` to the `skm_app` string, restart, and
+  confirm no `[RLS WARNING]` and that login/dashboard work. Rollback is just
+  swapping `DATABASE_URL` back. Tests prove enforcement with a real
+  non-owner role (`server/tests/phase5-rls.test.ts`): raw SQL under company
+  A cannot read/update/delete/insert company B rows, and unset context sees
+  nothing.
+
+## Help Centre & guided tour (Phase 4)
+
+In-app documentation at `/help` (sidebar, topbar, profile menu, landing
+footer): 26 searchable, categorised, role-aware guides covering every
+feature end-to-end in plain English (`client/src/help/guides.ts` — structured
+data, easy to extend). A first-login guided tour spotlights the real UI
+(search, approvals, people, hiring, My space, help), is stored per user
+(`users.tour_completed_at`) so it shows once, and can be replayed anytime
+from Help or the profile menu. Visa/passport/probation expiries are shown
+colour-coded on the admin dashboard (overdue / ≤30 / ≤90 days) and in each
+employee's My space.
+
 ## Roadmap direction
 
-Postgres row-level security as defence-in-depth, e-signature for contracts,
-and optional 2FA (TOTP not yet implemented). Payroll calculation/HMRC RTI
-is intentionally out of scope — payslips are uploaded and published.
+E-signature for contracts and optional 2FA (TOTP not yet implemented).
+Payroll calculation/HMRC RTI is intentionally out of scope — payslips are
+uploaded and published.

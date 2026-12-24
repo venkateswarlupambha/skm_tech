@@ -22,6 +22,7 @@ import { getAllSettings, getSetting } from '../services/settingsService.js';
 import { createAccountLink, findValidInvite } from '../services/inviteService.js';
 import { sendEmail } from '../services/mailService.js';
 import { seedCompanyDefaults } from '../db/seed.js';
+import { rlsBypassMiddleware } from '../db/tenantContext.js';
 import { PLANS, companyToApi, createCompany, type CompanyPlan } from '../services/companyService.js';
 import { DEFAULT_TRIAL_PLAN, TRIAL_DAYS } from '../config/plans.js';
 
@@ -60,7 +61,7 @@ export function createAuthRoutes(db: DB, config: AppConfig): Router {
   const router = Router();
   const loginLimiter = createRateLimiter(25, 15 * 60 * 1000);
 
-  router.post('/login', loginLimiter, async (req, res, next) => {
+  router.post('/login', loginLimiter, rlsBypassMiddleware('login credential lookup'), async (req, res, next) => {
     try {
       const { identifier, password } = loginSchema.parse(req.body);
       const ip = req.ip || '';
@@ -304,7 +305,7 @@ export function createAuthRoutes(db: DB, config: AppConfig): Router {
   // (the slug is uniquified). Signup starts a 14-day free trial (no card)
   // on Growth so owners see hiring/approvals/import/branding; companies
   // declaring >100 employees trial Business instead. Seat cap = trial plan.
-  router.post('/signup', loginLimiter, async (req, res, next) => {
+  router.post('/signup', loginLimiter, rlsBypassMiddleware('owner signup creates new company'), async (req, res, next) => {
     try {
       const data = signupSchema.parse(req.body);
       const email = data.email.toLowerCase();
@@ -427,7 +428,7 @@ export function createAuthRoutes(db: DB, config: AppConfig): Router {
   });
 
   // Invite / set-password link validation (public, token in query)
-  router.get('/invite/validate', async (req, res) => {
+  router.get('/invite/validate', rlsBypassMiddleware('invite token validation'), async (req, res) => {
     const invite = await findValidInvite(db, String(req.query.token || ''));
     if (!invite || invite.userStatus !== 'active' || invite.companyStatus !== 'active') {
       res.status(400).json({ error: 'This link is invalid, expired, or has already been used. Ask your administrator to send a new one.' });
@@ -445,7 +446,7 @@ export function createAuthRoutes(db: DB, config: AppConfig): Router {
   });
 
   // Accept invite / reset password: set own password via single-use link
-  router.post('/invite/accept', loginLimiter, async (req, res, next) => {
+  router.post('/invite/accept', loginLimiter, rlsBypassMiddleware('invite accept / set password'), async (req, res, next) => {
     try {
       const { token, newPassword } = z.object({
         token: z.string().min(20).max(200),
@@ -481,7 +482,7 @@ export function createAuthRoutes(db: DB, config: AppConfig): Router {
 
   // Forgot password: always responds generically (no account enumeration).
   // The reset link is only ever emailed, never returned in the response.
-  router.post('/forgot-password', loginLimiter, async (req, res, next) => {
+  router.post('/forgot-password', loginLimiter, rlsBypassMiddleware('password reset lookup'), async (req, res, next) => {
     try {
       const { identifier } = z.object({ identifier: z.string().trim().min(1).max(200) }).parse(req.body);
       const user = await db.prepare(
@@ -601,11 +602,12 @@ export function createAuthRoutes(db: DB, config: AppConfig): Router {
   router.get('/me', requireAuth, async (req, res) => {
     const auth = req.auth!;
     const userRow = await db
-        .prepare(`SELECT must_change_password, last_login_at, last_logout_at FROM users WHERE id = ?`)
+        .prepare(`SELECT must_change_password, last_login_at, last_logout_at, tour_completed_at FROM users WHERE id = ?`)
       .get(auth.userId) as {
       must_change_password: number;
       last_login_at: string | null;
       last_logout_at: string | null;
+      tour_completed_at: string | null;
     };
 
     const unreadNotifications = (
@@ -627,6 +629,7 @@ export function createAuthRoutes(db: DB, config: AppConfig): Router {
         mustChangePassword: Boolean(userRow?.must_change_password),
         lastLoginAt: userRow?.last_login_at ?? null,
         lastLogoutAt: userRow?.last_logout_at ?? null,
+        tourCompletedAt: userRow?.tour_completed_at ?? null,
         permissions: Array.from(auth.permissions),
         unreadNotifications,
         companyId: auth.companyId,
@@ -646,6 +649,19 @@ export function createAuthRoutes(db: DB, config: AppConfig): Router {
         status: auth.companyStatus,
       },
     });
+  });
+
+  // Guided tour: stored per user so it shows once on first login.
+  // Replaying from Help simply posts here again on finish/skip.
+  router.post('/tour-complete', requireAuth, async (req, res, next) => {
+    try {
+      const auth = req.auth!;
+      const now = nowIso();
+      await db.prepare(`UPDATE users SET tour_completed_at = ?, updated_at = ? WHERE id = ?`).run(now, now, auth.userId);
+      res.json({ ok: true, tourCompletedAt: now });
+    } catch (err) {
+      next(err);
+    }
   });
 
   router.post('/change-password', requireAuth, async (req, res, next) => {

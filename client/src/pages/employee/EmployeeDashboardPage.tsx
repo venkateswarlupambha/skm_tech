@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Play, Square, Coffee, Megaphone, CheckCircle2 } from 'lucide-react';
 import { apiFetch, formatDateTime, formatTimeOnly } from '../../api/client';
 import { AlertBanner, LoadingSpinner, PageHeader, StatusBadge } from '../../components/UI';
+import { ExpiryCard, ExpiryItem } from '../../components/ExpiryCard';
 import { useAuth } from '../../context/AuthContext';
 import { formatUkDate } from '../../api/client';
 
@@ -11,6 +12,7 @@ export function EmployeeDashboardPage() {
     timezone: string;
     today: string;
     hasEmployeeRecord: boolean;
+    myExpiries?: ExpiryItem[];
     todayAttendance: Record<string, unknown> | null;
     openBreak: Record<string, unknown> | null;
     todayShift: Record<string, unknown> | null;
@@ -73,6 +75,8 @@ export function EmployeeDashboardPage() {
       />
       <AlertBanner type="error" message={error} onDismiss={() => setError(null)} />
       <AlertBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
+
+      <ExpiryCard items={data.myExpiries ?? []} variant="mine" />
 
       {/* Attendance Quick Bar */}
       {data.hasEmployeeRecord && (

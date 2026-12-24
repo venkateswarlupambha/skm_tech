@@ -186,6 +186,7 @@ export function LandingPage() {
           <span className="font-semibold text-slate-700">SKM People</span>
           <span>Employee management for UK companies.</span>
           <span className="flex gap-4">
+            <Link to="/help" className="hover:text-slate-900">Help & guides</Link>
             <Link to="/login" className="hover:text-slate-900">Sign in</Link>
             <Link to="/signup" className="hover:text-slate-900">Create company</Link>
           </span>

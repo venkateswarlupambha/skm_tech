@@ -6,6 +6,8 @@ export interface AppConfig {
   nodeEnv: string;
   appOrigin: string;
   databaseUrl: string;
+  /** Owner/migration role URL (DDL + seed). Runtime DATABASE_URL should be the non-owner skm_app role so RLS is enforced. */
+  migrationDatabaseUrl?: string;
   storageDir: string;
   backupDir: string;
   sessionIdleMinutes: number;
@@ -43,6 +45,7 @@ export function loadConfig(): AppConfig {
     nodeEnv: process.env.NODE_ENV || 'development',
     appOrigin: process.env.APP_ORIGIN || 'http://localhost:5173',
     databaseUrl,
+    migrationDatabaseUrl: process.env.MIGRATION_DATABASE_URL || '',
     storageDir,
     backupDir,
     sessionIdleMinutes: Number(process.env.SESSION_IDLE_MINUTES || 480),

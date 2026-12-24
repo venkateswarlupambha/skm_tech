@@ -1,5 +1,5 @@
 import { loadConfig } from './config/env.js';
-import { createDatabase, initializeDatabase } from './db/database.js';
+import { createDatabase, initializeDatabase, checkRlsEnforcement } from './db/database.js';
 import { seedDatabase } from './db/seed.js';
 import { ensureStorageBuckets } from './storage/fileStorage.js';
 import { createApp } from './app.js';
@@ -11,8 +11,21 @@ async function main() {
   }
   ensureStorageBuckets(config.storageDir);
   const db = createDatabase(config.databaseUrl);
-  await initializeDatabase(db);
-  await seedDatabase(db, config);
+  if (config.migrationDatabaseUrl && config.migrationDatabaseUrl !== config.databaseUrl) {
+    // DDL/seed as the owner role; runtime queries as the non-owner app role
+    // so Postgres RLS policies are actually enforced (see README).
+    const migrationDb = createDatabase(config.migrationDatabaseUrl);
+    try {
+      await initializeDatabase(migrationDb);
+      await seedDatabase(migrationDb, config);
+    } finally {
+      await migrationDb.close();
+    }
+  } else {
+    await initializeDatabase(db);
+    await seedDatabase(db, config);
+  }
+  await checkRlsEnforcement(db);
 
   const app = createApp(db, config);
 

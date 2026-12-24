@@ -8,6 +8,50 @@ import {
 import { getCompanyTimezone, getAllSettings } from '../services/settingsService.js';
 import { getDateInTimezone, nowIso } from '../config/timezone.js';
 
+export interface ExpiryItem {
+  employeeId: number;
+  employeeName: string;
+  employeeCode: string | null;
+  kind: 'visa' | 'passport' | 'probation';
+  label: string;
+  date: string;
+  daysLeft: number;
+  urgency: 'overdue' | 'due30' | 'due90' | 'later';
+}
+
+/** Flatten visa/passport/probation dates into one sorted, colour-ready list. */
+export function buildExpiries(
+  rows: Array<Record<string, unknown>>,
+  today: string,
+  withinDays: number
+): ExpiryItem[] {
+  const todayMs = Date.parse(`${today}T00:00:00Z`);
+  const items: ExpiryItem[] = [];
+  const push = (row: Record<string, unknown>, kind: ExpiryItem['kind'], label: string, raw: unknown) => {
+    if (!raw) return;
+    const date = String(raw).slice(0, 10);
+    const daysLeft = Math.round((Date.parse(`${date}T00:00:00Z`) - todayMs) / 86_400_000);
+    if (Number.isNaN(daysLeft) || daysLeft > withinDays) return;
+    if (kind === 'probation' && daysLeft < 0) return; // probation already ended
+    items.push({
+      employeeId: Number(row.id),
+      employeeName: String(row.full_name ?? ''),
+      employeeCode: (row.employee_code as string | null) ?? null,
+      kind,
+      label,
+      date,
+      daysLeft,
+      urgency: daysLeft < 0 ? 'overdue' : daysLeft <= 30 ? 'due30' : daysLeft <= 90 ? 'due90' : 'later',
+    });
+  };
+  for (const row of rows) {
+    push(row, 'visa', `Visa${row.visa_type ? ` (${row.visa_type})` : ''}`, row.visa_expiry_date);
+    push(row, 'passport', 'Passport', row.passport_expiry_date);
+    push(row, 'probation', 'Probation ends', row.probation_end_date);
+  }
+  return items.sort((a, b) => a.daysLeft - b.daysLeft);
+}
+
 export function createDashboardRoutes(db: DB): Router {
   const router = Router();
 
@@ -270,6 +314,22 @@ export function createDashboardRoutes(db: DB): Router {
       )
       .all();
 
+    // Visa / passport / probation expiries — overdue or within 90 days,
+    // soonest first, so the dashboard card is impossible to miss.
+    const next90Days = new Date(Date.now() + 90 * 86_400_000).toISOString().slice(0, 10);
+    const expiryRows = await db
+        .prepare(
+        `SELECT id, full_name, employee_code, visa_type, visa_expiry_date,
+                passport_expiry_date, probation_end_date
+         FROM employees
+         WHERE company_id = ${cid} AND employment_status = 'active' ${empFilterSql}
+           AND ((visa_expiry_date IS NOT NULL AND visa_expiry_date <= ?)
+             OR (passport_expiry_date IS NOT NULL AND passport_expiry_date <= ?)
+             OR (probation_end_date IS NOT NULL AND probation_end_date <= ? AND probation_end_date >= ?))`
+      )
+      .all(next90Days, next90Days, next90Days, today) as Array<Record<string, unknown>>;
+    const expiries = buildExpiries(expiryRows, today, 90).slice(0, 12);
+
     const recentAdminActivity = await db
         .prepare(
         `SELECT id, actor_name, action, entity_type, entity_id, details, created_at
@@ -303,8 +363,11 @@ export function createDashboardRoutes(db: DB): Router {
         pendingTasks,
         overdueTasks,
         failedLoginAttempts24h,
+        expiriesDue: expiries.length,
+        expiriesOverdue: expiries.filter((x) => x.urgency === 'overdue').length,
       },
       lists: {
+        expiries,
         upcomingShifts,
         upcomingHolidays,
         recentLoginActivity,
@@ -405,10 +468,21 @@ export function createDashboardRoutes(db: DB): Router {
       )
       .all(auth.userId, auth.companyId, `%${empId}%`, `%${auth.departmentId ?? -999}%`);
 
+    const ownExpiryRow = await db
+        .prepare(
+        `SELECT id, full_name, employee_code, visa_type, visa_expiry_date,
+                passport_expiry_date, probation_end_date
+         FROM employees WHERE company_id = ? AND id = ?`
+      )
+      .get(auth.companyId, empId) as Record<string, unknown> | undefined;
+    // Own dates are always shown (even if far away) so they are easy to find.
+    const myExpiries = ownExpiryRow ? buildExpiries([ownExpiryRow], today, 36500) : [];
+
     res.json({
       timezone: tz,
       today,
       hasEmployeeRecord: true,
+      myExpiries,
       todayAttendance: todayAttendance || null,
       openBreak: openBreak || null,
       todayShift: todayShift || null,

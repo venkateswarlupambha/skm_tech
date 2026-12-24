@@ -20,6 +20,7 @@ import {
   sendPrivateFile,
 } from '../storage/fileStorage.js';
 import { findDueReminders, runReminders } from '../services/reminderService.js';
+import { runWithRlsBypass } from '../db/tenantContext.js';
 
 export function createAdminRoutes(db: DB, config: AppConfig): Router {
   const router = Router();
@@ -29,7 +30,9 @@ export function createAdminRoutes(db: DB, config: AppConfig): Router {
   // Public branding: scoped to the caller's company when signed in, else the
   // default company — never another tenant's branding.
   router.get('/public-settings', async (req, res) => {
-    const s = await getAllSettings(db, req.auth?.companyId);
+    const s = req.auth
+      ? await getAllSettings(db, req.auth.companyId)
+      : await runWithRlsBypass('public branding (signed out, default company only)', () => getAllSettings(db, undefined));
     res.json({
       companyName: s.company_name,
       hasLogo: Boolean(s.company_logo_path),
@@ -49,7 +52,9 @@ export function createAdminRoutes(db: DB, config: AppConfig): Router {
   });
 
   router.get('/logo', async (req, res) => {
-    const s = await getAllSettings(db, req.auth?.companyId);
+    const s = req.auth
+      ? await getAllSettings(db, req.auth.companyId)
+      : await runWithRlsBypass('public logo (signed out, default company only)', () => getAllSettings(db, undefined));
     const logoPath = String(s.company_logo_path || '');
     if (!logoPath) {
       res.status(404).json({ error: 'No logo configured' });

@@ -837,4 +837,7 @@ ALTER TABLE candidate_notes ADD COLUMN IF NOT EXISTS company_id BIGINT REFERENCE
 ALTER TABLE document_acceptances ADD COLUMN IF NOT EXISTS company_id BIGINT REFERENCES companies(id) ON DELETE CASCADE;
 ALTER TABLE reminder_log ADD COLUMN IF NOT EXISTS company_id BIGINT REFERENCES companies(id) ON DELETE CASCADE;
 ALTER TABLE employee_import_runs ADD COLUMN IF NOT EXISTS company_id BIGINT REFERENCES companies(id) ON DELETE CASCADE;
+
+-- Phase 4: per-user guided-tour completion (shows once, replayable from Help)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS tour_completed_at TEXT;
 `;

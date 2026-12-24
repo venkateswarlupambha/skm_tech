@@ -1,5 +1,8 @@
 import pg, { Pool, PoolClient, QueryResultRow } from 'pg';
 import { SCHEMA_SQL } from './schema.js';
+import { getTenantContext, runWithRlsBypass } from './tenantContext.js';
+
+export { runWithTenant, runWithRlsBypass, getTenantContext } from './tenantContext.js';
 
 pg.types.setTypeParser(20, (val: string) => {
   const n = Number(val);
@@ -243,45 +246,75 @@ function coerceParams(sql: string, params: unknown[]): unknown[] {
   });
 }
 
-function prepareWithQueryable(queryable: Queryable, sql: string): PreparedStatement {
+/**
+ * RLS context application. Every pooled query runs in a short transaction
+ * with SET LOCAL semantics (set_config(..., true)), so the tenant setting is
+ * bound to that transaction only and can never leak through the pool to the
+ * next request. No context => empty company + bypass off => fail closed.
+ * Values are validated integers/booleans, safe to interpolate.
+ */
+function tenantSettingsSql(): string {
+  const ctx = getTenantContext();
+  const companyId = ctx?.companyId != null && Number.isInteger(ctx.companyId) ? String(ctx.companyId) : '';
+  const bypass = ctx?.bypass ? 'on' : 'off';
+  return `SELECT set_config('app.current_company_id', '${companyId}', true), set_config('app.bypass_rls', '${bypass}', true)`;
+}
+
+async function runPooled<T>(pool: Pool, fn: (client: PoolClient) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query(`BEGIN; ${tenantSettingsSql()}`);
+    const result = await fn(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (err) {
+    try { await client.query('ROLLBACK'); } catch { /* ignore */ }
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+type QueryExecutor = (sql: string, params: unknown[]) => Promise<any>;
+
+function prepareWithExecutor(execute: QueryExecutor, sql: string, useSavepoint: boolean): PreparedStatement {
   const converted = convertPlaceholders(sql);
   const isInsertStmt = isInsert(converted);
   const returning = hasReturning(converted);
   const execSql = isInsertStmt && !returning ? `${converted} RETURNING id` : converted;
 
-  const isClient = typeof (queryable as PoolClient).release === 'function';
   let sp = 0;
   const runQuery = async (querySql: string, params: unknown[]) => {
     const coerced = coerceParams(sql, params);
-    if (!isClient) {
+    if (!useSavepoint) {
       try {
-        return await queryable.query(querySql, coerced);
+        return await execute(querySql, coerced);
       } catch (err: any) {
         if (isInsertStmt && !returning && err?.code === '42703') {
-          return await queryable.query(converted, coerced);
+          return await execute(converted, coerced);
         }
         throw err;
       }
     }
     const savepoint = `sp_${++sp}`;
-    await queryable.query(`SAVEPOINT ${savepoint}`);
+    await execute(`SAVEPOINT ${savepoint}`, []);
     try {
-      const res = await queryable.query(querySql, coerced);
-      await queryable.query(`RELEASE SAVEPOINT ${savepoint}`);
+      const res = await execute(querySql, coerced);
+      await execute(`RELEASE SAVEPOINT ${savepoint}`, []);
       return res;
     } catch (err: any) {
-      await queryable.query(`ROLLBACK TO SAVEPOINT ${savepoint}`);
-      await queryable.query(`RELEASE SAVEPOINT ${savepoint}`);
+      await execute(`ROLLBACK TO SAVEPOINT ${savepoint}`, []);
+      await execute(`RELEASE SAVEPOINT ${savepoint}`, []);
       if (isInsertStmt && !returning && err?.code === '42703') {
         const savepoint2 = `sp_${++sp}`;
-        await queryable.query(`SAVEPOINT ${savepoint2}`);
+        await execute(`SAVEPOINT ${savepoint2}`, []);
         try {
-          const res = await queryable.query(converted, coerced);
-          await queryable.query(`RELEASE SAVEPOINT ${savepoint2}`);
+          const res = await execute(converted, coerced);
+          await execute(`RELEASE SAVEPOINT ${savepoint2}`, []);
           return res;
         } catch (err2) {
-          await queryable.query(`ROLLBACK TO SAVEPOINT ${savepoint2}`);
-          await queryable.query(`RELEASE SAVEPOINT ${savepoint2}`);
+          await execute(`ROLLBACK TO SAVEPOINT ${savepoint2}`, []);
+          await execute(`RELEASE SAVEPOINT ${savepoint2}`, []);
           throw err2;
         }
       }
@@ -322,13 +355,17 @@ export function createDatabase(databaseUrl: string): DB {
   const db: DB = {
     pool,
     prepare(sql: string): PreparedStatement {
-      return prepareWithQueryable(pool, sql);
+      return prepareWithExecutor(
+        (querySql, params) => runPooled(pool, (client) => client.query(querySql, params)),
+        sql,
+        false
+      );
     },
     async exec(sql: string): Promise<void> {
-      await pool.query(sql);
+      await runPooled(pool, (client) => client.query(sql));
     },
     async query<T extends QueryResultRow = QueryResultRow>(sql: string, params: unknown[] = []): Promise<T[]> {
-      const res = await pool.query<T>(convertPlaceholders(sql), params);
+      const res = await runPooled(pool, (client) => client.query<T>(convertPlaceholders(sql), params));
       return res.rows;
     },
     async close(): Promise<void> {
@@ -505,7 +542,110 @@ async function migrateMultiTenancy(db: DB): Promise<void> {
   }
 }
 
+/**
+ * Postgres Row-Level Security (defence-in-depth under the app-layer
+ * company_id filters). Idempotent; safe on every boot.
+ *
+ * Policy on every tenant table (+ companies, billing_events):
+ *   company_id = app.current_company_id  OR  app.bypass_rls = 'on'
+ * Unset/empty current_company_id matches nothing (fail closed).
+ * FORCE means even the table owner is subject to policies — but superusers
+ * and roles with BYPASSRLS always bypass, so production must connect as a
+ * dedicated non-owner app role (see README "Row-Level Security" for the
+ * exact Supabase role setup and rollout). checkRlsEnforcement() warns at
+ * startup when the connected role would bypass.
+ */
+export async function enableRowLevelSecurity(db: DB): Promise<void> {
+  const tenantPredicate = `(
+    current_setting('app.bypass_rls', true) = 'on'
+    OR company_id = NULLIF(current_setting('app.current_company_id', true), '')::bigint
+  )`;
+  const companiesPredicate = `(
+    current_setting('app.bypass_rls', true) = 'on'
+    OR id = NULLIF(current_setting('app.current_company_id', true), '')::bigint
+  )`;
+  for (const table of [...TENANT_TABLES, 'billing_events']) {
+    await db.exec(`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`);
+    await db.exec(`ALTER TABLE ${table} FORCE ROW LEVEL SECURITY`);
+    await db.exec(`DROP POLICY IF EXISTS tenant_isolation ON ${table}`);
+    await db.exec(
+      `CREATE POLICY tenant_isolation ON ${table} USING ${tenantPredicate} WITH CHECK ${tenantPredicate}`
+    );
+  }
+  await db.exec(`ALTER TABLE companies ENABLE ROW LEVEL SECURITY`);
+  await db.exec(`ALTER TABLE companies FORCE ROW LEVEL SECURITY`);
+  await db.exec(`DROP POLICY IF EXISTS tenant_isolation ON companies`);
+  await db.exec(
+    `CREATE POLICY tenant_isolation ON companies USING ${companiesPredicate} WITH CHECK ${companiesPredicate}`
+  );
+  // Global reference data: readable by the app, writable only via bypass
+  // (seed/migrations), so a compromised app query cannot rewrite roles.
+  for (const table of ['roles', 'permissions', 'role_permissions']) {
+    await db.exec(`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`);
+    await db.exec(`ALTER TABLE ${table} FORCE ROW LEVEL SECURITY`);
+    await db.exec(`DROP POLICY IF EXISTS reference_read ON ${table}`);
+    await db.exec(
+      `CREATE POLICY reference_read ON ${table}
+       USING (true)
+       WITH CHECK (current_setting('app.bypass_rls', true) = 'on')`
+    );
+  }
+  // Grant the dedicated app role (if it has been created) least-privilege DML.
+  const appRole = (await db.prepare(`SELECT 1 AS ok FROM pg_roles WHERE rolname = 'skm_app'`).get()) as
+    | { ok: number }
+    | undefined;
+  if (appRole) {
+    const schemaRow = (await db.prepare(`SELECT current_schema() AS schema`).get()) as { schema: string };
+    const schema = schemaRow.schema.replace(/"/g, '');
+    await db.exec(`GRANT USAGE ON SCHEMA "${schema}" TO skm_app`);
+    await db.exec(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA "${schema}" TO skm_app`);
+    await db.exec(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA "${schema}" TO skm_app`);
+  }
+}
+
+export interface RlsStatus {
+  role: string;
+  isSuperuser: boolean;
+  bypassRls: boolean;
+  ownsTenantTables: boolean;
+  /** True only when policies will actually be enforced for this connection. */
+  enforced: boolean;
+}
+
+export async function checkRlsEnforcement(db: DB): Promise<RlsStatus> {
+  const row = (await db.prepare(
+    `SELECT current_user AS role,
+            (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) AS is_superuser,
+            (SELECT rolbypassrls FROM pg_roles WHERE rolname = current_user) AS bypass_rls,
+            EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = current_schema()
+                      AND tablename = 'employees' AND tableowner = current_user) AS owns_tables`
+  ).get()) as { role: string; is_superuser: boolean; bypass_rls: boolean; owns_tables: boolean };
+  const status: RlsStatus = {
+    role: row.role,
+    isSuperuser: Boolean(row.is_superuser),
+    bypassRls: Boolean(row.bypass_rls),
+    ownsTenantTables: Boolean(row.owns_tables),
+    enforced: !row.is_superuser && !row.bypass_rls,
+  };
+  if (!status.enforced) {
+    console.warn(
+      `[RLS WARNING] Database role "${status.role}" ${status.isSuperuser ? 'is a superuser' : 'has BYPASSRLS'}, ` +
+        'so Row-Level Security policies are NOT enforced on this connection. ' +
+        'App-layer tenant filtering still applies. For full enforcement, connect the app as the ' +
+        'non-owner skm_app role — see README "Row-Level Security (RLS) & database roles".'
+    );
+  }
+  return status;
+}
+
 export async function initializeDatabase(db: DB): Promise<void> {
+  // Migrations run cross-tenant by definition: explicit allowlisted bypass.
+  return runWithRlsBypass('database migrations (initializeDatabase)', async () => {
+    await initializeDatabaseInner(db);
+  });
+}
+
+async function initializeDatabaseInner(db: DB): Promise<void> {
   await db.exec(SCHEMA_SQL);
   await migrateMultiTenancy(db);
   // Incremental migrations for existing Postgres deployments.
@@ -516,20 +656,38 @@ export async function initializeDatabase(db: DB): Promise<void> {
   await ensureColumn(db, 'employees', 'right_to_work_status', "TEXT NOT NULL DEFAULT ''");
   await ensureColumn(db, 'employees', 'visa_type', "TEXT NOT NULL DEFAULT ''");
   await ensureColumn(db, 'employees', 'visa_expiry_date', 'TEXT');
+  // Last: policies reference company_id, which must exist + be backfilled.
+  await enableRowLevelSecurity(db);
 }
 
 export async function withTransaction<T>(db: DB, fn: (tx: DB) => Promise<T> | T): Promise<T> {
   const client = await db.pool.connect();
+  // Re-apply settings before each statement so a context switch inside the
+  // transaction (e.g. webhook: bypass resolution -> tenant writes) is honoured.
+  let appliedSettings = '';
+  const execute: QueryExecutor = async (querySql, params) => {
+    // Never run set_config inside an aborted transaction (savepoint recovery
+    // must go first), and only re-apply when the context actually changed.
+    if (/^\s*rollback\b/i.test(querySql)) appliedSettings = '';
+    if (!/^\s*(savepoint|release|rollback)\b/i.test(querySql)) {
+      const settings = tenantSettingsSql();
+      if (settings !== appliedSettings) {
+        await client.query(settings);
+        appliedSettings = settings;
+      }
+    }
+    return client.query(querySql, params);
+  };
   const txDb: DB = {
     pool: db.pool,
     prepare(sql: string): PreparedStatement {
-      return prepareWithQueryable(client, sql);
+      return prepareWithExecutor(execute, sql, true);
     },
     async exec(sql: string): Promise<void> {
-      await client.query(sql);
+      await execute(sql, []);
     },
     async query<T extends QueryResultRow = QueryResultRow>(sql: string, params: unknown[] = []): Promise<T[]> {
-      const res = await client.query<T>(convertPlaceholders(sql), params);
+      const res = await execute(convertPlaceholders(sql), params);
       return res.rows;
     },
     async close(): Promise<void> {
@@ -538,7 +696,7 @@ export async function withTransaction<T>(db: DB, fn: (tx: DB) => Promise<T> | T)
   };
 
   try {
-    await client.query('BEGIN');
+    await client.query(`BEGIN; ${tenantSettingsSql()}`);
     const result = await fn(txDb);
     await client.query('COMMIT');
     return result;

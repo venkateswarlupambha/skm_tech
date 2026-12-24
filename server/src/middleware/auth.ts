@@ -3,6 +3,7 @@ import { DB } from '../db/database.js';
 import { AppConfig } from '../config/env.js';
 import { addMinutesIso, diffSeconds, nowIso } from '../config/timezone.js';
 import { hashToken } from '../utils/crypto.js';
+import { runWithRlsBypass, runWithTenant } from '../db/tenantContext.js';
 
 export const SESSION_COOKIE_NAME = 'skm_session';
 
@@ -49,7 +50,30 @@ export function hasPermission(user: AuthUser, resource: string, action: string):
 }
 
 export function authenticateSession(db: DB, config: AppConfig) {
-  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    // Session resolution is allowlisted cross-tenant (company not known yet).
+    // Once resolved, the rest of the request runs under that company's RLS
+    // context; unauthenticated requests get no context (fail closed) and
+    // public/bootstrap routes opt into bypass explicitly.
+    void runWithRlsBypass('session resolution (authenticateSession)', async () => {
+      await resolveSession(db, config, req, res, () => {
+        if (req.auth) {
+          runWithTenant(req.auth.companyId, () => next());
+        } else {
+          next();
+        }
+      });
+    }).catch(next);
+  };
+}
+
+async function resolveSession(
+  db: DB,
+  config: AppConfig,
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
     const rawToken = req.cookies?.[SESSION_COOKIE_NAME];
     if (!rawToken || typeof rawToken !== 'string') {
       next();
@@ -198,7 +222,6 @@ export function authenticateSession(db: DB, config: AppConfig) {
     };
 
     next();
-  };
 }
 
 export function requireAuth(req: Request, res: Response, next: NextFunction): void {
