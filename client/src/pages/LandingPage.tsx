@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import {
   ArrowRight, CalendarOff, CheckCircle2, Clock, FileCheck2, FolderLock, Inbox,
-  Receipt, ShieldCheck, Sparkles, UserPlus, Users,
+  Play, Receipt, ShieldCheck, Sparkles, UserPlus, Users,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { LoadingSpinner } from '../components/UI';
@@ -10,6 +10,7 @@ import { PLANS, TRIAL_DAYS, formatPriceGbp, PlanInfo } from '../config/plans';
 import { apiFetch } from '../api/client';
 import { PRODUCT_NAME } from '../config/brand';
 import { TeamwareLogo } from '../components/TeamwareLogo';
+import { DemoPlayer } from '../components/DemoPlayer';
 
 const FEATURES = [
   { icon: UserPlus, title: 'Hiring to onboarding', text: 'Track candidates, schedule interviews, send offer letters and invite new starters — all in one flow.' },
@@ -42,6 +43,7 @@ export function LandingPage() {
             <TeamwareLogo size={36} />
           </Link>
           <nav aria-label="Public" className="flex items-center gap-2 sm:gap-3">
+            <a href="#demo" className="hidden sm:inline text-sm font-medium text-slate-600 hover:text-slate-900 px-2">Demo</a>
             <a href="#features" className="hidden sm:inline text-sm font-medium text-slate-600 hover:text-slate-900 px-2">Features</a>
             <a href="#plans" className="hidden sm:inline text-sm font-medium text-slate-600 hover:text-slate-900 px-2">Plans</a>
             <Link to="/login" className="btn-secondary !py-2">Sign in</Link>
@@ -68,7 +70,9 @@ export function LandingPage() {
               <Link to="/signup" className="btn-primary !px-6 !py-3 !text-base w-full sm:w-auto">
                 Create your company <ArrowRight className="w-4 h-4" />
               </Link>
-              <Link to="/login" className="btn-secondary !px-6 !py-3 !text-base w-full sm:w-auto">I already have an account</Link>
+              <a href="#demo" className="btn-secondary !px-6 !py-3 !text-base w-full sm:w-auto">
+                <Play className="w-4 h-4 text-brand" /> Watch the demo
+              </a>
             </div>
             <ul className="mt-8 flex flex-wrap justify-center gap-x-6 gap-y-2 text-sm text-slate-600">
               {['UK bank holidays included', 'Right-to-work tracking', 'Your brand, your colours', 'Set up in minutes'].map((t) => (
@@ -103,6 +107,16 @@ export function LandingPage() {
                 managers only their team, and every important action is audit-logged.
               </p>
             </div>
+          </div>
+        </section>
+
+        <section id="demo" className="max-w-6xl mx-auto px-4 sm:px-6 pb-16 sm:pb-24 scroll-mt-20">
+          <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-center">See Teamware in action</h2>
+          <p className="text-slate-600 text-center mt-2 max-w-xl mx-auto">
+            Watch the 20-second demo — dashboard, hiring, approvals, documents, My space and support.
+          </p>
+          <div className="mt-10">
+            <DemoPlayer />
           </div>
         </section>
 

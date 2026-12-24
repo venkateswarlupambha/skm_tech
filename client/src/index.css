@@ -147,3 +147,20 @@
   .bg-blue-50 { background-color: var(--brand-soft) !important; }
   .focus\:ring-blue-500:focus { --tw-ring-color: var(--brand-ring) !important; }
 }
+
+/* Landing demo player (DemoPlayer.tsx): animated mock-UI scenes.
+   The global prefers-reduced-motion rule above collapses these. */
+@keyframes demo-scene-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes demo-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes demo-bar { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes demo-pop { 0% { opacity: 0; transform: scale(0.7); } 60% { transform: scale(1.08); } 100% { opacity: 1; transform: scale(1); } }
+@keyframes demo-stamp { 0% { opacity: 0; transform: scale(1.6) rotate(-6deg); } 100% { opacity: 1; transform: scale(1) rotate(-2deg); } }
+@keyframes demo-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(79, 70, 229, 0.35); } 50% { box-shadow: 0 0 0 7px rgba(79, 70, 229, 0); } }
+@keyframes demo-nudge { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(4px); } }
+.demo-scene { animation: demo-scene-in 0.35s ease both; }
+.demo-rise { animation: demo-rise 0.5s ease both; }
+.demo-bar { transform-origin: left; animation: demo-bar 0.9s ease both; }
+.demo-pop { animation: demo-pop 0.45s ease both; }
+.demo-stamp { animation: demo-stamp 0.4s ease both; }
+.demo-pulse { animation: demo-pulse 1.6s ease-in-out infinite; }
+.demo-nudge { animation: demo-nudge 1.2s ease-in-out infinite; }

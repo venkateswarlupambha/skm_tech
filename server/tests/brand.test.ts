@@ -29,3 +29,29 @@ describe('Teamware product brand', () => {
     expect(html).toContain('<a href="https://app.example.co.uk/set-password?token=abc"');
   });
 });
+
+describe('Landing demo player', () => {
+  it('ships the animated demo section with all six scenes and no video file', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const root = path.resolve(process.cwd());
+    const landing = fs.readFileSync(path.join(root, 'client/src/pages/LandingPage.tsx'), 'utf8');
+    const player = fs.readFileSync(path.join(root, 'client/src/components/DemoPlayer.tsx'), 'utf8');
+    expect(landing).toContain('See Teamware in action');
+    expect(landing).toContain('Watch the 20-second demo');
+    expect(landing).toContain('href="#demo"');
+    for (const title of [
+      'Your whole company at a glance',
+      'Hiring, without the spreadsheets',
+      'Approvals in one inbox',
+      'Documents filed by year',
+      'Every employee gets My space',
+      'Support that goes to the right place',
+    ]) {
+      expect(player).toContain(title);
+    }
+    // No binary video: the demo is animated in-browser.
+    expect(player).not.toMatch(/\.mp4|<video/);
+    expect(player).toContain('prefers-reduced-motion');
+  });
+});
