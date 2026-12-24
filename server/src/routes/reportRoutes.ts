@@ -283,7 +283,7 @@ export function createReportRoutes(db: DB): Router {
           sheet.addRow(columns.map((c) => r[c] ?? ''));
         }
         res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-        res.setHeader('Content-Disposition', `attachment; filename="skm_${type}_report.xlsx"`);
+        res.setHeader('Content-Disposition', `attachment; filename="teamware_${type}_report.xlsx"`);
         await workbook.xlsx.write(res);
         res.end();
         return;
@@ -291,7 +291,7 @@ export function createReportRoutes(db: DB): Router {
 
       if (format === 'pdf') {
         res.setHeader('Content-Type', 'application/pdf');
-        res.setHeader('Content-Disposition', `attachment; filename="skm_${type}_report.pdf"`);
+        res.setHeader('Content-Disposition', `attachment; filename="teamware_${type}_report.pdf"`);
         const doc = new PDFDocument({ margin: 32, size: 'A4', layout: 'landscape' });
         doc.pipe(res);
         doc.fontSize(16).text(`${req.auth!.companyName} — ${type.replace('_', ' ').toUpperCase()} REPORT`, { align: 'left' });
@@ -317,7 +317,7 @@ export function createReportRoutes(db: DB): Router {
         ...rows.map((r: Record<string, unknown>) => columns.map((c: string) => escapeCsv(r[c])).join(',')),
       ];
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-      res.setHeader('Content-Disposition', `attachment; filename="skm_${type}_report.csv"`);
+      res.setHeader('Content-Disposition', `attachment; filename="teamware_${type}_report.csv"`);
       res.send(lines.join('\r\n'));
     } catch (err) {
       next(err);

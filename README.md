@@ -1,9 +1,24 @@
-# Employee Management System (SKM TECH)
+# Teamware — People management, made simple
 
-A full-stack, role-secured Employee Management web app with separate **Admin**
-and **Employee** portals, built UK-first (GBP, DD/MM/YYYY, Europe/London,
-UK bank holidays, right-to-work fields) and brandable per company
-(name, logo, brand colour in **Settings**).
+**Teamware** is a multi-company employee-management SaaS for UK companies:
+one login and one role-based workspace for owners, admins, managers and
+employees (no portal switching), built UK-first (GBP, DD/MM/YYYY,
+Europe/London, UK bank holidays, right-to-work fields). Each customer
+company keeps its own name, logo and brand colour inside its workspace
+(**Settings**); Teamware is the product brand.
+
+> **Logo:** original Teamware mark (three people in an indigo-to-blue tile)
+> in `client/public/logo.svg` (also `favicon.svg`, `logo-wordmark.svg`,
+> `logo-wordmark-dark.svg`); React component in
+> `client/src/components/TeamwareLogo.tsx`. Customer company branding still
+> overrides inside each workspace.
+>
+> **Before public launch — trademark/domain checks are essential:** the
+> Teamware name is already in use by other companies/products elsewhere.
+> Before trading under it, run proper UK trademark checks (UK IPO),
+> domain checks and Companies House name checks, and take legal advice if
+> there is any overlap in software/HR services. Do not assume the name is
+> available just because a domain can be registered.
 
 ## What it does
 
@@ -163,7 +178,7 @@ portal are local, clearly-labelled mocks (`demoMode: true` in API responses)
 that activate/cancel subscriptions locally and generate demo invoices — no
 payment is taken. To go live:
 
-1. In the Stripe Dashboard create three Products (Starter/Growth/Business),
+1. In the Stripe Dashboard create three Products (e.g. "Teamware Starter", "Teamware Growth", "Teamware Business"),
    each with two recurring GBP Prices, per-unit (per-employee) pricing:
    monthly £4.79/£8.39/£13.19 and yearly £47.88/£83.88/£131.88
    (= £3.99/£6.99/£10.99 × 12).
@@ -252,6 +267,45 @@ data, easy to extend). A first-login guided tour spotlights the real UI
 from Help or the profile menu. Visa/passport/probation expiries are shown
 colour-coded on the admin dashboard (overdue / ≤30 / ≤90 days) and in each
 employee's My space.
+
+## Customer support centre & error visibility (Phase 5)
+
+- **Two-level routing**: employees/managers message their **own company
+  owner/admin** (internal Support inbox, "Message your company admin");
+  only company **owners/admins** contact the Teamware product team
+  (`/contact-support`, Help menu). Employee tickets never reach the
+  platform console unless the owner/admin escalates them (below).
+- **Contact support** (owners/admins): message the Teamware product team — subject, category, priority,
+  description and an optional screenshot/file (image/PDF/text, max 5 MB).
+  Company, user, role, page URL, browser and app version are captured
+  automatically. Customers see only their own company's tickets, with
+  statuses Open / In progress / Waiting on you / Resolved / Closed; replying
+  to a resolved ticket reopens it.
+- **Escalation**: from the company Support inbox, an owner/admin can
+  escalate an employee ticket to Teamware support when it is an app issue;
+  the visible conversation (never internal notes) is copied to a linked
+  platform ticket.
+- **Platform support console** (`/platform/support`): for the product owner
+  only. Access is controlled by the `PLATFORM_ADMIN_EMAILS` environment
+  variable (comma-separated allowlist of signed-in account emails; unset =
+  nobody). It lists every company's tickets with status/priority/company/
+  search filters, full threads, internal notes (never visible to customers),
+  replies (in-app notification + email to the customer), status/priority
+  changes, a company snapshot (plan, seats, trial/subscription, join date)
+  and first-response/resolution timestamps. This is cross-tenant by design:
+  routes check the allowlist first, then use an explicit audited RLS bypass;
+  every view, reply, note and status change is audit-logged. Company owners
+  who are not on the allowlist cannot access it or other companies' tickets.
+- **Error visibility**: client render crashes (error boundary) and server
+  500s are recorded deduplicated (message scrubbed, stack stored as hash +
+  short sample, no payloads/secrets) and shown in the console's Errors tab
+  with company, page, count and last-seen time. Optional future: forward to
+  Sentry when a `SENTRY_DSN` is configured.
+
+Setup: set `PLATFORM_ADMIN_EMAILS=you@example.co.uk` in the hosting
+environment (never commit it), restart, sign in with that account, and use
+"Support console (owner)" in the Help menu. New customer tickets also email
+the allowlisted addresses when SMTP is configured.
 
 ## Roadmap direction
 

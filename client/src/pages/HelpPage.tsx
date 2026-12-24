@@ -151,11 +151,11 @@ function HelpHome() {
         <div>
           <h2 className="font-bold text-slate-900">Still stuck?</h2>
           <p className="text-sm text-slate-600 mt-1">
-            Employees can raise a support ticket with “Ask for help”. Admins see tickets in the Support inbox.
+            Employees can raise a support ticket with “Message your company admin”. Admins see tickets in the Support inbox.
           </p>
         </div>
         <Link to={user ? '/my/support' : '/login'} className="btn-secondary inline-flex items-center gap-2 shrink-0">
-          <LifeBuoy className="w-4 h-4" /> Ask for help
+          <LifeBuoy className="w-4 h-4" /> Message your company admin
         </Link>
       </footer>
     </div>

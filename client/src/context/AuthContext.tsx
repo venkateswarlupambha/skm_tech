@@ -20,7 +20,7 @@ interface AuthContextValue {
 }
 
 const DEFAULT_PUBLIC: PublicSettings = {
-  companyName: 'SKM TECH PVT LTD',
+  companyName: 'Teamware',
   hasLogo: false,
   brandColor: '#2563eb',
   country: 'United Kingdom',
@@ -66,7 +66,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (colour && /^#[0-9a-fA-F]{6}$/.test(colour)) {
       document.documentElement.style.setProperty('--brand', colour);
     }
-    document.title = `${publicSettings.companyName} — People workspace`;
+    document.title = publicSettings.companyName === 'Teamware'
+      ? 'Teamware — People management, made simple'
+      : `${publicSettings.companyName} · Teamware`;
   }, [publicSettings.brandColor, publicSettings.companyName]);
 
   useEffect(() => {

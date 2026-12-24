@@ -5,7 +5,7 @@ import { apiFetch } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 
 /** Fire this event anywhere to (re)start the tour. */
-export const START_TOUR_EVENT = 'skm:start-tour';
+export const START_TOUR_EVENT = 'teamware:start-tour';
 
 interface TourStep {
   /** CSS selector for the element to spotlight; omit for a centred card. */
@@ -17,8 +17,8 @@ interface TourStep {
 function stepsFor(canManage: boolean, isOwnerOrAdmin: boolean, hasEmployee: boolean): TourStep[] {
   const steps: TourStep[] = [
     {
-      title: 'Welcome to your workspace 👋',
-      body: 'One login, one workspace — what you see depends on your role. This one-minute tour shows the essentials. You can replay it anytime from Help.',
+      title: 'Welcome to Teamware 👋',
+      body: 'Teamware is people management, made simple. One login, one workspace — what you see depends on your role. This one-minute tour shows the essentials. You can replay it anytime from Help.',
     },
     {
       selector: '[data-tour="search"]',

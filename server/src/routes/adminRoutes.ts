@@ -392,12 +392,12 @@ export function createAdminRoutes(db: DB, config: AppConfig): Router {
   router.post('/backup', requireAuth, requireStrictAdmin, async (_req, res, next) => {
     try {
       fs.mkdirSync(config.backupDir, { recursive: true });
-      const filename = `skm_ems_backup_${new Date().toISOString().replace(/[:.]/g, '-')}.sql`;
+      const filename = `teamware_backup_${new Date().toISOString().replace(/[:.]/g, '-')}.sql`;
       const destPath = path.join(config.backupDir, filename);
       const tables = await db.query<{ tablename: string }>(
         `SELECT tablename FROM pg_tables WHERE schemaname = current_schema() ORDER BY tablename`
       );
-      const lines = ['-- SKM TECH EMS logical backup', 'BEGIN;'];
+      const lines = ['-- Teamware logical backup', 'BEGIN;'];
       // Tenant-scoped backup: only the caller's company rows, secrets redacted.
       const companyId = _req.auth!.companyId;
       for (const { tablename } of tables) {

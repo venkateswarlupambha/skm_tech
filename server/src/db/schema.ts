@@ -840,4 +840,61 @@ ALTER TABLE employee_import_runs ADD COLUMN IF NOT EXISTS company_id BIGINT REFE
 
 -- Phase 4: per-user guided-tour completion (shows once, replayable from Help)
 ALTER TABLE users ADD COLUMN IF NOT EXISTS tour_completed_at TEXT;
+
+-- Phase 5: vendor (platform) customer support centre. Separate from the
+-- internal employee->admin support_tickets above: these are customer
+-- companies contacting the Teamware product owner.
+CREATE TABLE IF NOT EXISTS platform_support_tickets (
+  id BIGSERIAL PRIMARY KEY,
+  ticket_number TEXT NOT NULL UNIQUE,
+  company_id BIGINT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  created_by_user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  category TEXT NOT NULL DEFAULT 'general',
+  subject TEXT NOT NULL,
+  priority TEXT NOT NULL DEFAULT 'normal' CHECK (priority IN ('low','normal','high','urgent')),
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','in_progress','waiting_on_customer','resolved','closed')),
+  page_url TEXT NOT NULL DEFAULT '',
+  browser TEXT NOT NULL DEFAULT '',
+  app_version TEXT NOT NULL DEFAULT '',
+  first_response_at TEXT,
+  resolved_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_platform_support_company ON platform_support_tickets(company_id, status);
+CREATE TABLE IF NOT EXISTS platform_support_messages (
+  id BIGSERIAL PRIMARY KEY,
+  ticket_id BIGINT NOT NULL REFERENCES platform_support_tickets(id) ON DELETE CASCADE,
+  company_id BIGINT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  sender_user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  sender_kind TEXT NOT NULL DEFAULT 'customer' CHECK (sender_kind IN ('customer','platform')),
+  message TEXT NOT NULL,
+  is_internal_note BOOLEAN NOT NULL DEFAULT FALSE,
+  attachment_path TEXT,
+  attachment_name TEXT,
+  attachment_mime TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_platform_support_msg_ticket ON platform_support_messages(ticket_id);
+-- Client + server error visibility for the platform console. No payloads or
+-- secrets: message is scrubbed, stack stored only as a hash + short sample.
+CREATE TABLE IF NOT EXISTS error_logs (
+  id BIGSERIAL PRIMARY KEY,
+  fingerprint TEXT NOT NULL UNIQUE,
+  source TEXT NOT NULL DEFAULT 'client' CHECK (source IN ('client','server')),
+  message TEXT NOT NULL,
+  stack_hash TEXT NOT NULL DEFAULT '',
+  stack_sample TEXT NOT NULL DEFAULT '',
+  company_id BIGINT REFERENCES companies(id) ON DELETE SET NULL,
+  user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
+  page_url TEXT NOT NULL DEFAULT '',
+  occurrence_count INTEGER NOT NULL DEFAULT 1,
+  first_seen_at TEXT NOT NULL,
+  last_seen_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_error_logs_last_seen ON error_logs(last_seen_at);
+-- Two-level support routing: an internal employee ticket can be escalated
+-- by the company owner/admin to platform support (linked both ways).
+ALTER TABLE platform_support_tickets ADD COLUMN IF NOT EXISTS escalated_from_ticket_id BIGINT REFERENCES support_tickets(id) ON DELETE SET NULL;
+ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS escalated_platform_ticket_id BIGINT REFERENCES platform_support_tickets(id) ON DELETE SET NULL;
 `;

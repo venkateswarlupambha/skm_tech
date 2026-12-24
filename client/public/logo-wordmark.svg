@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 64" role="img" aria-label="Teamware">
+  <g>
+  <defs>
+    <linearGradient id="tw-g" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4f46e5"/>
+      <stop offset="1" stop-color="#2563eb"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="15" fill="url(#tw-g)"/>
+  <!-- three people: centre figure with two teammates either side -->
+  <circle cx="17" cy="27" r="5" fill="#ffffff" opacity="0.55"/>
+  <circle cx="47" cy="27" r="5" fill="#ffffff" opacity="0.55"/>
+  <circle cx="32" cy="21" r="7.5" fill="#ffffff"/>
+  <path d="M13.5 52c1.2-10.4 8.8-16.5 18.5-16.5S49.3 41.6 50.5 52Z" fill="#ffffff"/>
+</g>
+  <text x="78" y="44" font-family="Arial, Helvetica, sans-serif" font-size="36" font-weight="800" letter-spacing="-1"><tspan fill="#0a1120">Team</tspan><tspan fill="#4f46e5">ware</tspan></text>
+</svg>

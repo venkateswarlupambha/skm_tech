@@ -1,7 +1,7 @@
 {
-  "name": "skm-tech-ems",
+  "name": "teamware",
   "version": "1.0.0",
-  "description": "SKM TECH PVT LTD - Complete Professional Employee Management System",
+  "description": "Teamware — people management, made simple. Employee management SaaS for UK companies.",
   "private": true,
   "type": "module",
   "scripts": {

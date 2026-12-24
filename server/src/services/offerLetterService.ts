@@ -1,4 +1,5 @@
 import PDFDocument from 'pdfkit';
+import { PRODUCT_NAME, PRODUCT_TAGLINE } from '../config/brand.js';
 
 export interface OfferLetterInput {
   companyName: string;
@@ -132,6 +133,8 @@ export function generateOfferLetterPdf(input: OfferLetterInput): Promise<Buffer>
     doc.text(`Accepted by ${input.employeeName}:`);
     doc.moveDown(1.6);
     doc.text('Signature / Date: ________________________________________');
+    doc.moveDown(2);
+    doc.fontSize(8).fillColor('#94a3b8').text(`Generated with ${PRODUCT_NAME} — ${PRODUCT_TAGLINE.toLowerCase()}.`, { align: 'center' });
 
     doc.end();
   });

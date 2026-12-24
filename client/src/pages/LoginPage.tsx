@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { CheckCircle2, Eye, EyeOff, Lock, ShieldCheck, UserRound } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { AlertBanner } from '../components/UI';
+import { TeamwareLogo } from '../components/TeamwareLogo';
 import { companyInitials } from '../api/client';
 
 /** One sign-in for everyone. Your role decides what you see after login. */
@@ -32,9 +33,8 @@ export function LoginPage() {
   return (
     <div className="min-h-screen bg-[#f6f7f9] flex flex-col">
       <header className="max-w-6xl w-full mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-        <Link to="/" className="flex items-center gap-2.5" aria-label="SKM People home">
-          <span className="w-9 h-9 rounded-xl bg-brand text-white flex items-center justify-center font-bold" aria-hidden="true">S</span>
-          <span className="font-bold tracking-tight text-[17px] text-slate-900">SKM People</span>
+        <Link to="/" className="flex items-center gap-2.5" aria-label="Teamware home">
+          <TeamwareLogo size={36} />
         </Link>
         <p className="text-sm text-slate-600">
           New company? <Link to="/signup" className="font-semibold text-brand hover:underline">Create your company</Link>
@@ -56,7 +56,7 @@ export function LoginPage() {
                 )}
                 <div>
                   <div className="text-lg font-bold tracking-tight leading-tight">{publicSettings.companyName}</div>
-                  <div className="text-sm text-slate-300">People workspace</div>
+                  <div className="text-sm text-slate-300">Teamware workspace</div>
                 </div>
               </div>
               <h1 className="text-[34px] font-extrabold leading-tight tracking-tight">One sign-in.<br />Everything in one place.</h1>
@@ -83,7 +83,7 @@ export function LoginPage() {
               )}
               <div>
                 <div className="font-bold text-slate-900 leading-tight">{publicSettings.companyName}</div>
-                <div className="text-xs text-slate-500">People workspace</div>
+                <div className="text-xs text-slate-500">Teamware workspace</div>
               </div>
             </div>
 

@@ -10,7 +10,7 @@ import { AppConfig } from '../src/config/env.js';
 import { ensureStorageBuckets } from '../src/storage/fileStorage.js';
 import { createTestDatabase } from './helpers/testDatabase.js';
 
-describe('SKM TECH EMS — Extended Lifecycle, Leave, Tasks, CSV Import, Login Rules & Backup Tests', () => {
+describe('Teamware — Extended Lifecycle, Leave, Tasks, CSV Import, Login Rules & Backup Tests', () => {
   let tmpDir: string;
   let db: DB;
   let cleanupDb: () => Promise<void>;
@@ -192,7 +192,7 @@ describe('SKM TECH EMS — Extended Lifecycle, Leave, Tasks, CSV Import, Login R
   it('Announcements publishing and employee read receipt', async () => {
     const ann = await adminAgent.post('/api/comms/announcements').send({
       title: 'Office Update',
-      content: 'Welcome to SKM TECH EMS.',
+      content: 'Welcome to Teamware.',
       targetScope: 'all',
       status: 'published',
     });

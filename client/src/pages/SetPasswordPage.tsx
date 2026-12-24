@@ -74,7 +74,7 @@ export function SetPasswordPage() {
           )}
           <div>
             <div className="font-bold text-slate-900">{publicSettings.companyName}</div>
-            <div className="text-xs text-slate-500">Employee Management System</div>
+            <div className="text-xs text-slate-500">Teamware · People management, made simple</div>
           </div>
         </div>
 
@@ -187,7 +187,7 @@ export function ForgotPasswordPage() {
           )}
           <div>
             <div className="font-bold text-slate-900">{publicSettings.companyName}</div>
-            <div className="text-xs text-slate-500">Employee Management System</div>
+            <div className="text-xs text-slate-500">Teamware · People management, made simple</div>
           </div>
         </div>
         <h1 className="text-2xl font-bold text-slate-900">Forgot your password?</h1>

@@ -8,6 +8,8 @@ import { useAuth } from '../context/AuthContext';
 import { LoadingSpinner } from '../components/UI';
 import { PLANS, TRIAL_DAYS, formatPriceGbp, PlanInfo } from '../config/plans';
 import { apiFetch } from '../api/client';
+import { PRODUCT_NAME } from '../config/brand';
+import { TeamwareLogo } from '../components/TeamwareLogo';
 
 const FEATURES = [
   { icon: UserPlus, title: 'Hiring to onboarding', text: 'Track candidates, schedule interviews, send offer letters and invite new starters — all in one flow.' },
@@ -36,9 +38,8 @@ export function LandingPage() {
     <div className="min-h-screen bg-[#f6f7f9] text-slate-900">
       <header className="sticky top-0 z-30 bg-white/85 backdrop-blur border-b border-slate-200/80">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-          <Link to="/" className="flex items-center gap-2.5" aria-label="SKM People home">
-            <span className="w-9 h-9 rounded-xl bg-brand text-white flex items-center justify-center font-bold" aria-hidden="true">S</span>
-            <span className="font-bold tracking-tight text-[17px]">SKM People</span>
+          <Link to="/" className="flex items-center gap-2.5" aria-label={`${PRODUCT_NAME} home`}>
+            <TeamwareLogo size={36} />
           </Link>
           <nav aria-label="Public" className="flex items-center gap-2 sm:gap-3">
             <a href="#features" className="hidden sm:inline text-sm font-medium text-slate-600 hover:text-slate-900 px-2">Features</a>
@@ -54,7 +55,7 @@ export function LandingPage() {
           <div aria-hidden="true" className="absolute inset-0 bg-[radial-gradient(60rem_30rem_at_50%_-10%,var(--brand-soft),transparent)]" />
           <div className="relative max-w-6xl mx-auto px-4 sm:px-6 pt-16 pb-14 sm:pt-24 sm:pb-20 text-center">
             <p className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white border border-slate-200 text-xs font-semibold text-slate-600 shadow-sm">
-              <Sparkles className="w-3.5 h-3.5 text-brand" /> Built for UK companies
+              <Sparkles className="w-3.5 h-3.5 text-brand" /> Teamware · Built for UK companies
             </p>
             <h1 className="mt-6 text-4xl sm:text-6xl font-extrabold tracking-tight leading-[1.05] max-w-3xl mx-auto">
               Run your whole team from <span className="text-brand">one simple workspace</span>
@@ -183,8 +184,8 @@ export function LandingPage() {
 
       <footer className="border-t border-slate-200 bg-white">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col sm:flex-row items-center justify-between gap-3 text-sm text-slate-500">
-          <span className="font-semibold text-slate-700">SKM People</span>
-          <span>Employee management for UK companies.</span>
+          <TeamwareLogo size={28} wordmarkClassName="text-[15px]" />
+          <span>People management, made simple — for UK companies.</span>
           <span className="flex gap-4">
             <Link to="/help" className="hover:text-slate-900">Help & guides</Link>
             <Link to="/login" className="hover:text-slate-900">Sign in</Link>

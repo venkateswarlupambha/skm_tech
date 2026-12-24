@@ -11,7 +11,7 @@ import { AppConfig } from '../src/config/env.js';
 import { ensureStorageBuckets } from '../src/storage/fileStorage.js';
 import { createTestDatabase } from './helpers/testDatabase.js';
 
-describe('SKM TECH EMS — End-to-End API, Workflow & Security Suite', () => {
+describe('Teamware — End-to-End API, Workflow & Security Suite', () => {
   let tmpDir: string;
   let db: DB;
   let cleanupDb: () => Promise<void>;

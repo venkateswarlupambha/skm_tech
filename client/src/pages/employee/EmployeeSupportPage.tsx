@@ -3,7 +3,10 @@ import { Plus, Send } from 'lucide-react';
 import { apiFetch, formatDateTime } from '../../api/client';
 import { AlertBanner, EmptyState, LoadingSpinner, Modal, PageHeader, StatusBadge } from '../../components/UI';
 
-export function EmployeeSupportPage() {
+export function EmployeeSupportPage({
+  title = 'Message your company admin',
+  subtitle = 'Your company owner/admin will see this — not Teamware support. Attach files and track progress here.',
+}: { title?: string; subtitle?: string } = {}) {
   const [tickets, setTickets] = useState<Array<Record<string, unknown>>>([]);
   const [selected, setSelected] = useState<{ ticket: Record<string, unknown>; messages: Array<Record<string, unknown>> } | null>(null);
   const [search, setSearch] = useState('');
@@ -68,8 +71,8 @@ export function EmployeeSupportPage() {
   return (
     <div>
       <PageHeader
-        title="Support"
-        subtitle="Contact HR / Admin support, attach files, and track ticket progress"
+        title={title}
+        subtitle={subtitle}
         actions={
           <button type="button" onClick={() => setCreateOpen(true)} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-semibold">
             <Plus className="w-4 h-4" /> New Ticket

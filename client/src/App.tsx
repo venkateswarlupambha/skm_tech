@@ -3,6 +3,8 @@ import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router-
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AppLayout } from './components/AppLayout';
 import { LoadingSpinner } from './components/UI';
+import { TeamwareLogo } from './components/TeamwareLogo';
+import { ErrorBoundary } from './components/ErrorBoundary';
 const LandingPage = React.lazy(() => import('./pages/LandingPage').then((m) => ({ default: m.LandingPage })));
 const LoginPage = React.lazy(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })));
 const SignupPage = React.lazy(() => import('./pages/SignupPage').then((m) => ({ default: m.SignupPage })));
@@ -47,6 +49,8 @@ const EmployeeDocumentsPage = React.lazy(() => import('./pages/employee/Employee
 const EmployeePayslipsPage = React.lazy(() => import('./pages/employee/EmployeePayslipsPage').then((m) => ({ default: m.EmployeePayslipsPage })));
 const EmployeeNotificationsPage = React.lazy(() => import('./pages/employee/EmployeeNotificationsPage').then((m) => ({ default: m.EmployeeNotificationsPage })));
 const EmployeeSupportPage = React.lazy(() => import('./pages/employee/EmployeeSupportPage').then((m) => ({ default: m.EmployeeSupportPage })));
+const ContactSupportPage = React.lazy(() => import('./pages/support/ContactSupportPage').then((m) => ({ default: m.ContactSupportPage })));
+const PlatformConsolePage = React.lazy(() => import('./pages/support/PlatformConsolePage').then((m) => ({ default: m.PlatformConsolePage })));
 
 /**
  * One workspace for everyone. Routes are plain and role-based:
@@ -97,7 +101,7 @@ function HelpRoute() {
   return (
     <div className="min-h-screen bg-[#f6f7f9]">
       <header className="bg-white border-b border-slate-200 px-4 sm:px-6 h-16 flex items-center justify-between">
-        <a href="/" className="font-bold text-slate-900">SKM People</a>
+        <a href="/" aria-label="Teamware home"><TeamwareLogo size={32} wordmarkClassName="text-[16px]" /></a>
         <span className="flex gap-4 text-sm font-medium">
           <a href="/login" className="text-slate-600 hover:text-slate-900">Sign in</a>
           <a href="/signup" className="text-brand hover:underline">Create company</a>
@@ -160,6 +164,7 @@ const LEGACY_REDIRECTS: Array<[string, string]> = [
 
 export function App() {
   return (
+    <ErrorBoundary>
     <AuthProvider>
       <BrowserRouter>
         <Routes>
@@ -176,6 +181,8 @@ export function App() {
 
           {/* Everyone */}
           <Route path="/dashboard" element={<Protected><DashboardHome /></Protected>} />
+          <Route path="/contact-support" element={<Protected><ContactSupportPage /></Protected>} />
+          <Route path="/platform/support" element={<Protected><PlatformConsolePage /></Protected>} />
           <Route path="/notifications" element={<Protected><NotificationsHome /></Protected>} />
 
           {/* Company-wide (owner / admin / manager) */}
@@ -226,5 +233,6 @@ export function App() {
         </Routes>
       </BrowserRouter>
     </AuthProvider>
+    </ErrorBoundary>
   );
 }

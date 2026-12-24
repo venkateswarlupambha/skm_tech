@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Building2, CheckCircle2, Eye, EyeOff, Lock, Mail, User } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { AlertBanner } from '../components/UI';
+import { TeamwareLogo } from '../components/TeamwareLogo';
 import { TRIAL_DAYS } from '../config/plans';
 
 export function SignupPage() {
@@ -33,9 +34,8 @@ export function SignupPage() {
   return (
     <div className="min-h-screen bg-[#f6f7f9] flex flex-col">
       <header className="max-w-6xl w-full mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-        <Link to="/" className="flex items-center gap-2.5" aria-label="SKM People home">
-          <span className="w-9 h-9 rounded-xl bg-brand text-white flex items-center justify-center font-bold" aria-hidden="true">S</span>
-          <span className="font-bold tracking-tight text-[17px] text-slate-900">SKM People</span>
+        <Link to="/" className="flex items-center gap-2.5" aria-label="Teamware home">
+          <TeamwareLogo size={36} />
         </Link>
         <p className="text-sm text-slate-600">
           Already have an account? <Link to="/login" className="font-semibold text-brand hover:underline">Sign in</Link>

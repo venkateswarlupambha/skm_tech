@@ -29,6 +29,9 @@ export interface AppConfig {
   stripeWebhookSecret?: string;
   /** Stripe Price IDs keyed `${plan}_${interval}`, from STRIPE_PRICE_* env vars. */
   stripePrices?: Record<string, string>;
+  /** Emails allowed into the platform/vendor support console (cross-tenant).
+   *  From PLATFORM_ADMIN_EMAILS (comma-separated). Empty = nobody. */
+  platformAdminEmails?: string[];
 }
 
 export function loadConfig(): AppConfig {
@@ -66,6 +69,8 @@ export function loadConfig(): AppConfig {
     smtpUser: process.env.SMTP_USER || '',
     smtpPass: process.env.SMTP_PASS || '',
     mailFrom: process.env.MAIL_FROM || '',
+    platformAdminEmails: (process.env.PLATFORM_ADMIN_EMAILS || '')
+      .split(',').map((e) => e.trim().toLowerCase()).filter(Boolean),
     stripeSecretKey: process.env.STRIPE_SECRET_KEY || '',
     stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET || '',
     stripePrices: {

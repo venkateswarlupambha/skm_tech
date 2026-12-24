@@ -30,7 +30,7 @@ async function main() {
   const app = createApp(db, config);
 
   app.listen(config.port, () => {
-    console.log(`SKM TECH EMS Server running on http://localhost:${config.port}`);
+    console.log(`Teamware server running on http://localhost:${config.port}`);
     console.log(`Database: Supabase Postgres`);
     console.log(`Private storage: ${config.storageDir}`);
   });

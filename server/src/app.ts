@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import { DB } from './db/database.js';
 import { AppConfig } from './config/env.js';
 import { authenticateSession, csrfOriginCheck } from './middleware/auth.js';
-import { errorHandler } from './middleware/errorHandler.js';
+import { createErrorHandler } from './middleware/errorHandler.js';
 import { createAuthRoutes } from './routes/authRoutes.js';
 import { createDashboardRoutes } from './routes/dashboardRoutes.js';
 import { createEmployeeRoutes } from './routes/employeeRoutes.js';
@@ -27,6 +27,7 @@ import { createHiringRoutes } from './routes/hiringRoutes.js';
 import { createImportRoutes } from './routes/importRoutes.js';
 import { createCompanyRoutes } from './routes/companyRoutes.js';
 import { createBillingRoutes } from './routes/billingRoutes.js';
+import { createPlatformSupportRoutes } from './routes/platformSupportRoutes.js';
 
 export function createApp(db: DB, config: AppConfig) {
   const app = express();
@@ -76,6 +77,7 @@ export function createApp(db: DB, config: AppConfig) {
   app.use('/api/hiring', createHiringRoutes(db, config));
   app.use('/api/imports', createImportRoutes(db));
   app.use('/api/company', createCompanyRoutes(db, config));
+  app.use('/api', createPlatformSupportRoutes(db, config));
 
   // Serve built frontend in production
   const clientDistDir = path.resolve(process.cwd(), 'dist/client');
@@ -94,6 +96,6 @@ export function createApp(db: DB, config: AppConfig) {
     res.status(404).json({ error: 'API endpoint not found' });
   });
 
-  app.use(errorHandler);
+  app.use(createErrorHandler(db));
   return app;
 }

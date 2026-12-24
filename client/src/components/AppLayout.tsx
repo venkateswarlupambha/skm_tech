@@ -4,12 +4,13 @@ import {
   LayoutDashboard, Users, UserPlus, Clock, KeyRound, CalendarDays, FileSpreadsheet,
   CalendarOff, CheckSquare, FolderLock, Receipt, Bell, LifeBuoy, BarChart3, ShieldCheck,
   History, Settings, User, LogOut, Menu, X, Lock, Search, Inbox, FileUp, Building2,
-  CreditCard, ChevronDown, CircleUserRound, BookOpen, PlayCircle,
+  CreditCard, ChevronDown, CircleUserRound, BookOpen, PlayCircle, Headset,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch, companyInitials } from '../api/client';
 import { AlertBanner, Modal } from './UI';
 import { GuidedTour, START_TOUR_EVENT } from './GuidedTour';
+import { TeamwareMark } from './TeamwareLogo';
 
 interface NavItem {
   to: string;
@@ -35,6 +36,8 @@ const PAGE_TITLES: Array<[RegExp, string]> = [
   [/^\/payslips/, 'Payslips'],
   [/^\/notifications/, 'Notifications'],
   [/^\/support/, 'Support'],
+  [/^\/contact-support/, 'Contact support'],
+  [/^\/platform\/support/, 'Support console'],
   [/^\/reports/, 'Reports'],
   [/^\/verification/, 'Verification'],
   [/^\/audit-logs/, 'Audit log'],
@@ -64,6 +67,14 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const [searchResults, setSearchResults] = useState<Array<{ type: string; id: number; title: string; subtitle: string; url: string }>>([]);
   const [searchOpen, setSearchOpen] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
+  const [isPlatformAdmin, setIsPlatformAdmin] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    apiFetch<{ isPlatformAdmin: boolean }>('/api/platform/me')
+      .then((r) => { if (!cancelled) setIsPlatformAdmin(Boolean(r.isPlatformAdmin)); })
+      .catch(() => { /* not a platform admin */ });
+    return () => { cancelled = true; };
+  }, [user?.userId]);
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -122,7 +133,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         { to: '/my/leave', label: 'My leave', icon: CalendarOff },
         { to: '/my/documents', label: 'My documents', icon: FolderLock },
         { to: '/my/payslips', label: 'My payslips', icon: Receipt },
-        { to: '/my/support', label: 'Ask for help', icon: LifeBuoy },
+        { to: '/my/support', label: 'Message company admin', icon: LifeBuoy },
       ],
     });
   }
@@ -149,7 +160,13 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
 
   sections.push({
     label: 'Help',
-    items: [{ to: '/help', label: 'Help Centre & guides', icon: BookOpen }],
+    items: [
+      { to: '/help', label: 'Help Centre & guides', icon: BookOpen },
+      { to: '/contact-support', label: isOwnerOrAdmin ? 'Contact Teamware support' : 'Message your company admin', icon: Headset },
+      ...(isPlatformAdmin
+        ? [{ to: '/platform/support', label: 'Support console (owner)', icon: LifeBuoy }]
+        : []),
+    ],
   });
 
   const handleLogout = async () => {
@@ -229,7 +246,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           <span className="min-w-0">
             <span className="block text-[15px] font-bold text-white truncate leading-tight">{companyName}</span>
             <span className="block text-[11px] text-slate-400 truncate">
-              People workspace{plan ? ` · ${plan} plan` : ''}
+              {`Teamware workspace${plan ? ` · ${plan} plan` : ''}`}
             </span>
           </span>
         </button>
@@ -273,6 +290,10 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         ))}
       </nav>
 
+      <div className="px-4 py-3 border-t border-white/10 flex items-center gap-2" aria-label="Powered by Teamware">
+        <TeamwareMark size={20} />
+        <span className="text-[11px] text-slate-400">Powered by <span className="font-bold text-slate-200">Team<span className="text-indigo-300">ware</span></span></span>
+      </div>
       <div className="p-3 border-t border-white/10">
         <div className="flex items-center gap-2.5 px-2 py-1">
           <span className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center text-xs font-bold text-white shrink-0" aria-hidden="true">{initials}</span>

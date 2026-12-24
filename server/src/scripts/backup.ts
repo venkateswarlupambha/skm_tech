@@ -8,7 +8,7 @@ function main() {
   if (!config.databaseUrl) throw new Error('DATABASE_URL is required');
   fs.mkdirSync(config.backupDir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const destPath = path.join(config.backupDir, `skm_ems_${stamp}.dump`);
+  const destPath = path.join(config.backupDir, `teamware_${stamp}.dump`);
   // pg_dump needs a role that can read every tenant: prefer the migration/owner URL.
   execFileSync('pg_dump', ['--format=custom', '--file', destPath, config.migrationDatabaseUrl || config.databaseUrl], { stdio: 'inherit' });
   console.log(`Backup written: ${destPath}`);

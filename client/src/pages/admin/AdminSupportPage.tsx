@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Send, Lock } from 'lucide-react';
+import { Send, Lock, ArrowUpCircle } from 'lucide-react';
 import { apiFetch, formatDateTime } from '../../api/client';
 import { AlertBanner, EmptyState, LoadingSpinner, PageHeader, StatusBadge } from '../../components/UI';
 
@@ -13,6 +13,8 @@ export function AdminSupportPage() {
   const [attachment, setAttachment] = useState<File | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [escalating, setEscalating] = useState(false);
 
   const loadTickets = async () => {
     setLoading(true);
@@ -53,6 +55,23 @@ export function AdminSupportPage() {
     await loadTickets();
   };
 
+  const escalate = async () => {
+    if (!selected) return;
+    if (!window.confirm('Escalate this ticket to Teamware support? The conversation (not internal notes) will be shared with the Teamware team.')) return;
+    setEscalating(true); setError(null);
+    try {
+      const res = await apiFetch<{ ticket: { ticketNumber: string } }>(
+        `/api/support/escalate/${selected.ticket.id}`,
+        { method: 'POST', body: JSON.stringify({}) }
+      );
+      setNotice(`Escalated to Teamware support as ${res.ticket.ticketNumber}. Replies will appear under Contact Teamware support.`);
+      await openTicket(Number(selected.ticket.id));
+      await loadTickets();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not escalate ticket');
+    } finally { setEscalating(false); }
+  };
+
   const updateStatus = async (status: string) => {
     if (!selected) return;
     await apiFetch(`/api/comms/support/${selected.ticket.id}/status`, {
@@ -65,8 +84,9 @@ export function AdminSupportPage() {
 
   return (
     <div>
-      <PageHeader title="Support Desk" subtitle="Respond to employee tickets, add internal notes, and manage ticket resolution" />
+      <PageHeader title="Support inbox" subtitle="Your employees' tickets come to you here. If it is a Teamware app issue, escalate it to Teamware support." />
       <AlertBanner type="error" message={error} onDismiss={() => setError(null)} />
+      <AlertBanner type="success" message={notice} onDismiss={() => setNotice(null)} />
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         <div className="card p-4 shadow-xs space-y-3">
@@ -122,6 +142,14 @@ export function AdminSupportPage() {
                     {String(selected.ticket.ticket_number)} • {String(selected.ticket.employee_name)} ({String(selected.ticket.employee_code)})
                   </p>
                 </div>
+                {selected.ticket.escalated_platform_ticket_id ? (
+                  <span className="text-xs font-medium text-indigo-700">Escalated to Teamware support</span>
+                ) : (
+                  <button type="button" onClick={escalate} disabled={escalating}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-indigo-300 text-indigo-700 text-xs font-semibold hover:bg-indigo-50 disabled:opacity-60">
+                    <ArrowUpCircle className="w-3.5 h-3.5" /> Escalate to Teamware support
+                  </button>
+                )}
                 <select
                   value={String(selected.ticket.status)}
                   onChange={(e) => updateStatus(e.target.value)}
