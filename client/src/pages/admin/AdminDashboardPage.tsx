@@ -14,7 +14,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { apiFetch, formatDateTime } from '../../api/client';
+import { apiFetch, formatDateTime, formatUkDate } from '../../api/client';
 import { LoadingSpinner, PageHeader, StatCard, StatusBadge, AlertBanner } from '../../components/UI';
 
 interface DashboardData {
@@ -119,7 +119,7 @@ export function AdminDashboardPage() {
       title: 'Approvals',
       description: 'Review pending items',
       items: [
-        { label: 'Approve Leave', hint: 'Review leave requests', icon: CheckCircle, to: '/admin/leave' },
+        { label: 'Approvals Centre', hint: 'Leave, documents, rota & more', icon: CheckCircle, to: '/admin/approvals' },
         { label: 'Review Documents', hint: 'Verify employee documents', icon: ShieldCheck, to: '/admin/verification' },
       ],
     },
@@ -140,7 +140,7 @@ export function AdminDashboardPage() {
     <div>
       <PageHeader
         title="Dashboard"
-        subtitle={`Today: ${today} • Timezone: ${timezone}`}
+        subtitle={`Today: ${formatUkDate(today)} • Timezone: ${timezone}`}
         actions={
           <button
             type="button"

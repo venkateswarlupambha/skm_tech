@@ -21,8 +21,13 @@ import {
   getRelativeStoragePath,
   removeStoredFile,
   sendPrivateFile,
+  storeBuffer,
 } from '../storage/fileStorage.js';
-import { getSetting } from '../services/settingsService.js';
+import { getAllSettings, getSetting } from '../services/settingsService.js';
+import { sendEmail } from '../services/mailService.js';
+import { createAccountLink, revokeAccountLinks } from '../services/inviteService.js';
+import { generateOfferLetterPdf } from '../services/offerLetterService.js';
+import crypto from 'node:crypto';
 
 const createEmployeeSchema = z.object({
   employeeCode: z.string().trim().min(2).max(40).optional(),
@@ -153,7 +158,12 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
       )
       .all(...params);
 
-    res.json({ employees: rows });
+    const visibleRows = isAdminRole(auth.roleName)
+      ? rows
+      : (rows as Array<Record<string, unknown>>).map((r) => ({
+          ...r, ni_number: '', share_code: '', passport_number: '', admin_notes: '',
+        }));
+    res.json({ employees: visibleRows });
   });
 
   // Get own profile (Employee self-service)
@@ -302,7 +312,7 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
 
   router.get('/:id/photo', requireAuth, async (req, res) => {
     const targetId = Number(req.params.id);
-    if (!canAccessEmployee(db, req.auth!, targetId)) {
+    if (!(await canAccessEmployee(db, req.auth!, targetId))) {
       res.status(403).json({ error: 'Access denied' });
       return;
     }
@@ -382,7 +392,7 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
   // Get single employee complete 14-tab detail view
   router.get('/:id', requireAuth, requireAdmin, async (req, res) => {
     const id = Number(req.params.id);
-    if (!canAccessEmployee(db, req.auth!, id)) {
+    if (!(await canAccessEmployee(db, req.auth!, id))) {
       res.status(403).json({ error: 'Access denied to this employee record' });
       return;
     }
@@ -406,6 +416,10 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
       res.status(404).json({ error: 'Employee not found' });
       return;
     }
+    const viewerIsAdmin = isAdminRole(req.auth!.roleName);
+    const visibleEmployee = viewerIsAdmin
+      ? employee
+      : { ...(employee as Record<string, unknown>), ni_number: '', share_code: '', passport_number: '', admin_notes: '' };
 
     const employmentHistory = await db
         .prepare(
@@ -470,9 +484,9 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
       )
       .all(id);
 
-    const payslips = await db
-        .prepare(`SELECT * FROM payslips WHERE employee_id = ? ORDER BY pay_year DESC, pay_month DESC`)
-      .all(id);
+    const payslips = viewerIsAdmin
+      ? await db.prepare(`SELECT * FROM payslips WHERE employee_id = ? ORDER BY pay_year DESC, pay_month DESC`).all(id)
+      : [];
 
     const supportTickets = await db
         .prepare(`SELECT * FROM support_tickets WHERE employee_id = ? ORDER BY created_at DESC`)
@@ -488,7 +502,7 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
       .all(String(id), `%${(employee as { employee_code: string }).employee_code}%`);
 
     res.json({
-      employee,
+      employee: visibleEmployee,
       employmentHistory,
       onboardingItems,
       attendance,
@@ -590,7 +604,7 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
            VALUES (?, ?, ?, ?, ?, FALSE, ?)`
         );
         for (const tpl of templates) {
-          insertOb.run(newEmpId, tpl.id, tpl.title, tpl.description, tpl.is_required, tpl.sort_order);
+          await insertOb.run(newEmpId, tpl.id, tpl.title, tpl.description, tpl.is_required, tpl.sort_order);
         }
 
         await db.prepare(
@@ -888,6 +902,182 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
     } catch (err) {
       next(err);
     }
+  });
+
+
+  // Admin: invite / resend login link. Emails a secure, expiring, single-use
+  // set-password link by SMTP when configured, otherwise returns a prepared
+  // email for the admin to copy/send manually. No plain-text password is
+  // ever emailed, stored, or written to the audit log.
+  router.post('/:id/send-login-details', requireAuth, requireStrictAdmin, async (req, res, next) => {
+    try {
+      const id = Number(req.params.id);
+      const emp = await db.prepare(
+        `SELECT e.id, e.full_name, e.employee_code, e.email, e.user_id, u.username
+         FROM employees e LEFT JOIN users u ON u.id = e.user_id WHERE e.id = ?`
+      ).get(id) as
+        | { id: number; full_name: string; employee_code: string; email: string; user_id: number | null; username: string | null }
+        | undefined;
+      if (!emp) { res.status(404).json({ error: 'Employee not found' }); return; }
+      if (!emp.user_id || !emp.username) {
+        res.status(400).json({ error: 'This employee does not have a login account yet. Create their account first.' });
+        return;
+      }
+      if (!emp.email) { res.status(400).json({ error: 'Employee has no email address on record.' }); return; }
+
+      const settings = await getAllSettings(db);
+      const companyName = String(settings.company_name || 'Your company');
+      // Secure single-use invite link (72h) — no plain-text password is
+      // emailed or stored. Resending revokes the previous link.
+      const { token, expiresAt } = await createAccountLink(db, {
+        userId: emp.user_id, employeeId: id, purpose: 'invite', createdByUserId: req.auth!.userId, ttlHours: 72,
+      });
+      const inviteUrl = `${(config.appPublicUrl || config.appOrigin || '').replace(/\/$/, '')}/set-password?token=${encodeURIComponent(token)}`;
+      const email = {
+        to: emp.email,
+        subject: `You're invited to the ${companyName} employee portal`,
+        text: [
+          `Hello ${emp.full_name},`,
+          '',
+          `${companyName} has created your employee portal account.`,
+          '',
+          `Set your password and get started here (link expires in 72 hours and can be used once):`,
+          inviteUrl,
+          '',
+          `Your username is: ${emp.username}`,
+          '',
+          'After setting your password you can sign in any time with your username or email.',
+          'Please do not share this link with anyone.',
+          '',
+          `If you were not expecting this email, please contact ${companyName} straight away.`,
+        ].join('\n'),
+      };
+      const result = await sendEmail(config, email);
+      await recordAudit(db, {
+        actorUserId: req.auth!.userId,
+        action: 'LOGIN_DETAILS_SENT',
+        entityType: 'employee',
+        entityId: id,
+        details: `Invite link ${result.sent ? 'emailed' : 'prepared for manual sending'} for ${emp.full_name} (${emp.employee_code})`,
+        ipAddress: req.ip || '',
+      });
+      await notifyUser(db, {
+        userId: emp.user_id,
+        category: 'security',
+        title: 'Portal Invite Issued',
+        message: 'Your administrator has issued a secure invite link to set your password.',
+      });
+      res.json({ sent: result.sent, reason: result.reason || null, prepared: result.prepared || null, to: emp.email, expiresAt });
+    } catch (err) { next(err); }
+  });
+
+  // Admin: revoke any outstanding invite/reset links for this employee
+  router.post('/:id/revoke-invites', requireAuth, requireStrictAdmin, async (req, res, next) => {
+    try {
+      const id = Number(req.params.id);
+      const emp = await db.prepare(`SELECT user_id, full_name, employee_code FROM employees WHERE id = ?`).get(id) as
+        | { user_id: number | null; full_name: string; employee_code: string } | undefined;
+      if (!emp) { res.status(404).json({ error: 'Employee not found' }); return; }
+      const revoked = emp.user_id ? await revokeAccountLinks(db, emp.user_id) : 0;
+      await recordAudit(db, {
+        actorUserId: req.auth!.userId, action: 'INVITES_REVOKED', entityType: 'employee', entityId: id,
+        details: `Revoked ${revoked} outstanding invite/reset link(s) for ${emp.full_name} (${emp.employee_code})`,
+        ipAddress: req.ip || '',
+      });
+      res.json({ ok: true, revoked });
+    } catch (err) { next(err); }
+  });
+
+  // Admin: generate a branded offer-letter PDF for this employee, save it to
+  // their documents (Employment Contract), and return it for download.
+  router.post('/:id/offer-letter', requireAuth, requireStrictAdmin, async (req, res, next) => {
+    try {
+      const id = Number(req.params.id);
+      const data = z.object({
+        salaryGbp: z.number().min(0).max(10000000).nullable().optional(),
+        salaryPeriod: z.enum(['year', 'month', 'hour']).optional().default('year'),
+        hoursPerWeek: z.number().min(0).max(80).nullable().optional(),
+        workLocation: z.string().trim().max(200).optional().default(''),
+        probationMonths: z.number().int().min(0).max(24).nullable().optional(),
+        noticePeriod: z.string().trim().max(200).optional().default(''),
+        annualLeaveDays: z.number().min(0).max(60).nullable().optional(),
+        additionalTerms: z.string().max(3000).optional().default(''),
+        saveToDocuments: z.boolean().optional().default(true),
+      }).parse(req.body ?? {});
+      const emp = await db.prepare(
+        `SELECT e.*, d.name AS department_name, m.full_name AS manager_name
+         FROM employees e LEFT JOIN departments d ON d.id = e.department_id
+         LEFT JOIN employees m ON m.id = e.manager_employee_id WHERE e.id = ?`
+      ).get(id) as Record<string, unknown> | undefined;
+      if (!emp) { res.status(404).json({ error: 'Employee not found' }); return; }
+
+      const settings = await getAllSettings(db);
+      const pdf = await generateOfferLetterPdf({
+        companyName: String(settings.company_name || 'Company'),
+        companyAddress: String(settings.company_address || ''),
+        companyEmail: String(settings.company_email || ''),
+        brandColor: String(settings.brand_color || '#2563eb'),
+        employeeName: String(emp.full_name),
+        employeeCode: String(emp.employee_code),
+        jobTitle: String(emp.job_title || ''),
+        departmentName: (emp.department_name as string) || null,
+        managerName: (emp.manager_name as string) || null,
+        employmentType: String(emp.employment_type || 'full_time'),
+        startDate: String(emp.start_date),
+        salaryGbp: data.salaryGbp ?? null,
+        salaryPeriod: data.salaryPeriod,
+        hoursPerWeek: data.hoursPerWeek ?? null,
+        workLocation: data.workLocation,
+        probationMonths: data.probationMonths ?? null,
+        noticePeriod: data.noticePeriod,
+        annualLeaveDays: data.annualLeaveDays ?? Number(settings.default_annual_leave_days || 20),
+        additionalTerms: data.additionalTerms,
+      });
+
+      const filename = `Offer-Letter-${String(emp.employee_code)}.pdf`;
+      let documentId: number | null = null;
+      if (data.saveToDocuments) {
+        const storedName = `${Date.now()}-${crypto.randomBytes(8).toString('hex')}.pdf`;
+        const storedPath = await storeBuffer(config.storageDir, 'documents', storedName, pdf, 'application/pdf');
+        const category = await db.prepare(
+          `SELECT id FROM document_categories WHERE name = 'Employment Contract' LIMIT 1`
+        ).get() as { id: number } | undefined;
+        const now = nowIso();
+        const r = await db.prepare(
+          `INSERT INTO documents (
+            title, category_id, folder_name, owner_employee_id, scope, original_filename,
+            stored_path, mime_type, file_size, version, document_date, notes, is_private,
+            verification_status, uploaded_by_user_id, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, 'contract', ?, ?, 'application/pdf', ?, 1, ?, ?, 1, 'not_submitted', ?, ?, ?)`
+        ).run(
+          `Offer Letter — ${String(emp.full_name)}`,
+          category?.id ?? null,
+          `${String(emp.start_date).slice(0, 4)}/Employment Contract`,
+          id,
+          filename,
+          storedPath,
+          pdf.length,
+          String(emp.start_date),
+          'Generated offer letter (summary of terms; full contract issued separately).',
+          req.auth!.userId,
+          now,
+          now
+        );
+        documentId = Number(r.lastInsertRowid);
+      }
+      await recordAudit(db, {
+        actorUserId: req.auth!.userId,
+        action: 'OFFER_LETTER_GENERATED',
+        entityType: 'employee',
+        entityId: id,
+        details: `Generated offer letter for ${String(emp.full_name)} (${String(emp.employee_code)})${documentId ? `, saved as document #${documentId}` : ''}`,
+        ipAddress: req.ip || '',
+      });
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      if (documentId) res.setHeader('X-Document-Id', String(documentId));
+      res.send(pdf);
+    } catch (err) { next(err); }
   });
 
   // Update individual onboarding checklist item

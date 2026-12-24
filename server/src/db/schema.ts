@@ -466,6 +466,7 @@ CREATE TABLE IF NOT EXISTS documents (
   file_size INTEGER NOT NULL,
   version INTEGER NOT NULL DEFAULT 1,
   expiry_date TEXT,
+  document_date TEXT,
   notes TEXT NOT NULL DEFAULT '',
   is_private INTEGER NOT NULL DEFAULT 1,
   verification_status TEXT NOT NULL DEFAULT 'not_submitted' CHECK (verification_status IN ('not_submitted', 'submitted', 'pending_review', 'verified', 'rejected', 'requires_info', 'expired')),
@@ -479,6 +480,10 @@ CREATE TABLE IF NOT EXISTS documents (
 );
 CREATE INDEX IF NOT EXISTS idx_docs_owner ON documents(owner_employee_id);
 CREATE INDEX IF NOT EXISTS idx_docs_verif ON documents(verification_status);
+-- Historical/backdated documents: document_date is the date the document
+-- belongs to (can be years in the past), created_at is when it was uploaded.
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS document_date TEXT;
+CREATE INDEX IF NOT EXISTS idx_docs_document_date ON documents(document_date);
 
 -- 31. Document Verification History (immutable audit trail)
 CREATE TABLE IF NOT EXISTS document_verification_history (
@@ -602,7 +607,22 @@ CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at);
 CREATE INDEX IF NOT EXISTS idx_audit_entity ON audit_logs(entity_type, entity_id);
 CREATE INDEX IF NOT EXISTS idx_audit_actor ON audit_logs(actor_user_id);
 
--- 39. Application Settings
+-- 39. Account Invites / Password-Reset Links (single-use, expiring, hashed)
+CREATE TABLE IF NOT EXISTS account_invites (
+  id BIGSERIAL PRIMARY KEY,
+  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  employee_id BIGINT REFERENCES employees(id) ON DELETE CASCADE,
+  purpose TEXT NOT NULL CHECK (purpose IN ('invite', 'password_reset')),
+  token_hash TEXT NOT NULL UNIQUE,
+  expires_at TEXT NOT NULL,
+  used_at TEXT,
+  revoked_at TEXT,
+  created_by_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_invites_user ON account_invites(user_id, purpose);
+
+-- 40. Application Settings
 CREATE TABLE IF NOT EXISTS app_settings (
   key TEXT PRIMARY KEY,
   value_json TEXT NOT NULL,

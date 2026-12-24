@@ -18,6 +18,12 @@ export interface AuthUser {
 export interface PublicSettings {
   companyName: string;
   hasLogo: boolean;
+  brandColor?: string;
+  companyEmail?: string;
+  companyPhone?: string;
+  companyWebsite?: string;
+  country?: string;
+  currency?: string;
   timezone: string;
   dateFormat: string;
   timeFormat: string;

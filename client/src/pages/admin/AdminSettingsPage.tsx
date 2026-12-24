@@ -110,7 +110,7 @@ export function AdminSettingsPage() {
     <div className="space-y-6">
       <PageHeader
         title="System Settings"
-        subtitle="Configure company details, timezone, attendance & shift rules, departments, categories, permissions, and backups"
+        subtitle="Brand the portal as your company, and configure timezone, attendance & shift rules, departments, categories, permissions, and backups"
         actions={
           user?.roleName === 'admin' ? (
             <button type="button" onClick={triggerBackup} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold">
@@ -130,6 +130,38 @@ export function AdminSettingsPage() {
           <div>
             <label className="block text-xs font-medium mb-1">Company Name</label>
             <input value={String(settings.company_name || '')} onChange={(e) => setSettings({ ...settings, company_name: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1" htmlFor="brand-color">Brand Colour</label>
+            <div className="flex items-center gap-2">
+              <input id="brand-color" type="color" value={String(settings.brand_color || '#2563eb')} onChange={(e) => setSettings({ ...settings, brand_color: e.target.value })} className="w-10 h-9 rounded-lg border border-slate-300 bg-white cursor-pointer" />
+              <input aria-label="Brand colour hex value" value={String(settings.brand_color || '#2563eb')} onChange={(e) => setSettings({ ...settings, brand_color: e.target.value })} className="flex-1 px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+            </div>
+            <p className="text-[11px] text-slate-500 mt-1">Used across the portal, login page and offer letters.</p>
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">Company Email</label>
+            <input type="email" value={String(settings.company_email || '')} onChange={(e) => setSettings({ ...settings, company_email: e.target.value })} placeholder="hr@yourcompany.co.uk" className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">Company Phone</label>
+            <input type="tel" value={String(settings.company_phone || '')} onChange={(e) => setSettings({ ...settings, company_phone: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">Company Address</label>
+            <input value={String(settings.company_address || '')} onChange={(e) => setSettings({ ...settings, company_address: e.target.value })} placeholder="Used on offer letters" className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">Country / Currency</label>
+            <div className="flex gap-2">
+              <input aria-label="Country" value={String(settings.country || 'United Kingdom')} onChange={(e) => setSettings({ ...settings, country: e.target.value })} className="flex-1 px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+              <select aria-label="Currency" value={String(settings.currency || 'GBP')} onChange={(e) => setSettings({ ...settings, currency: e.target.value })} className="px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white">
+                <option value="GBP">GBP (£)</option>
+                <option value="EUR">EUR (€)</option>
+                <option value="USD">USD ($)</option>
+                <option value="INR">INR (₹)</option>
+              </select>
+            </div>
           </div>
           <div>
             <label className="block text-xs font-medium mb-1">Timezone (IANA)</label>

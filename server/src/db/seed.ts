@@ -45,6 +45,13 @@ export const ACTIONS = [
 export const DEFAULT_SETTINGS: Record<string, unknown> = {
   company_name: 'SKM TECH PVT LTD',
   company_logo_path: '',
+  brand_color: '#2563eb',
+  company_email: '',
+  company_phone: '',
+  company_address: '',
+  company_website: '',
+  country: 'United Kingdom',
+  currency: 'GBP',
   timezone: 'Europe/London',
   date_format: 'DD/MM/YYYY',
   time_format: '24h',
@@ -186,6 +193,7 @@ export async function seedDatabase(db: DB, config: AppConfig): Promise<void> {
 
     // 7. Default Document Categories
     const docCategories = [
+      { name: 'Right to Work', desc: 'UK right-to-work checks, share codes and visa evidence', verif: 1 },
       { name: 'Identity Proof', desc: 'Government-issued identification documents', verif: 1 },
       { name: 'Address Proof', desc: 'Proof of residential address', verif: 1 },
       { name: 'Employment Contract', desc: 'Signed offer letters and employment contracts', verif: 0 },
@@ -226,6 +234,71 @@ export async function seedDatabase(db: DB, config: AppConfig): Promise<void> {
       }
     }
 
+    // 8b. UK bank holidays (England & Wales) for the current and next two
+    // years, so leave/calendar work out of the box for UK companies.
+    // Scotland/NI differ — admins can edit holidays in Leave & Holidays.
+    {
+      const easterSunday = (year: number): Date => {
+        const a = year % 19, b = Math.floor(year / 100), c = year % 100;
+        const d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25);
+        const g = Math.floor((b - f + 1) / 3);
+        const h = (19 * a + b - d - g + 15) % 30;
+        const i = Math.floor(c / 4), k = c % 4;
+        const l = (32 + 2 * e + 2 * i - h - k) % 7;
+        const m = Math.floor((a + 11 * h + 22 * l) / 451);
+        const month = Math.floor((h + l - 7 * m + 114) / 31);
+        const day = ((h + l - 7 * m + 114) % 31) + 1;
+        return new Date(Date.UTC(year, month - 1, day));
+      };
+      const fmt = (dt: Date) => dt.toISOString().slice(0, 10);
+      const addDays = (dt: Date, n: number) => new Date(dt.getTime() + n * 86400000);
+      const weekday = (year: number, month: number, dow: number, which: 'first' | 'last') => {
+        if (which === 'first') {
+          const dt = new Date(Date.UTC(year, month, 1));
+          while (dt.getUTCDay() !== dow) dt.setUTCDate(dt.getUTCDate() + 1);
+          return dt;
+        }
+        const dt = new Date(Date.UTC(year, month + 1, 0));
+        while (dt.getUTCDay() !== dow) dt.setUTCDate(dt.getUTCDate() - 1);
+        return dt;
+      };
+      const substitute = (dt: Date) => {
+        // Weekend bank holidays move to the next Monday (Tue if Mon is taken by Boxing Day rule)
+        const d = new Date(dt);
+        if (d.getUTCDay() === 6) d.setUTCDate(d.getUTCDate() + 2);
+        else if (d.getUTCDay() === 0) d.setUTCDate(d.getUTCDate() + 1);
+        return d;
+      };
+      const thisYear = new Date().getUTCFullYear();
+      for (let year = thisYear; year <= thisYear + 2; year++) {
+        const easter = easterSunday(year);
+        const christmas = substitute(new Date(Date.UTC(year, 11, 25)));
+        let boxing = substitute(new Date(Date.UTC(year, 11, 26)));
+        if (boxing.getTime() === christmas.getTime()) boxing = addDays(boxing, 1);
+        const bankHolidays: Array<[string, Date]> = [
+          ["New Year's Day", substitute(new Date(Date.UTC(year, 0, 1)))],
+          ['Good Friday', addDays(easter, -2)],
+          ['Easter Monday', addDays(easter, 1)],
+          ['Early May bank holiday', weekday(year, 4, 1, 'first')],
+          ['Spring bank holiday', weekday(year, 4, 1, 'last')],
+          ['Summer bank holiday', weekday(year, 7, 1, 'last')],
+          ['Christmas Day', christmas],
+          ['Boxing Day', boxing],
+        ];
+        for (const [name, date] of bankHolidays) {
+          const exists = await db.prepare(
+            `SELECT id FROM holidays WHERE name = ? AND holiday_date = ? AND holiday_type = 'public'`
+          ).get(name, fmt(date));
+          if (!exists) {
+            await db.prepare(
+              `INSERT INTO holidays (name, holiday_date, holiday_type, description, created_at)
+               VALUES (?, ?, 'public', 'UK bank holiday (England & Wales)', ?)`
+            ).run(name, fmt(date), ts);
+          }
+        }
+      }
+    }
+
     // 9. Default Application Settings
     const insertSetting = await db.prepare(
       `INSERT INTO app_settings (key, value_json, updated_at) VALUES (?, ?, ?) ON CONFLICT (key) DO NOTHING`
@@ -237,6 +310,9 @@ export async function seedDatabase(db: DB, config: AppConfig): Promise<void> {
     // 10. Initial Admin Account (only if no users exist yet)
     const userCnt = (await db.prepare(`SELECT COUNT(*) AS cnt FROM users`).get() as { cnt: number }).cnt;
     if (userCnt === 0) {
+      if (!config.seedAdminPassword || config.seedAdminPassword.length < 10) {
+        throw new Error('SEED_ADMIN_PASSWORD (min 10 characters) must be set in .env before first run');
+      }
       const adminRole = await db.prepare(`SELECT id FROM roles WHERE name = 'admin'`).get() as { id: number };
       const adminDept = await db.prepare(`SELECT id FROM departments WHERE code = 'ADMIN'`).get() as { id: number } | undefined;
       const passwordHash = hashPassword(config.seedAdminPassword);

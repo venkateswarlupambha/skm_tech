@@ -16,6 +16,13 @@ export interface AppConfig {
   seedAdminUsername: string;
   seedAdminEmail: string;
   seedAdminPassword: string;
+  appPublicUrl?: string;
+  smtpHost?: string;
+  smtpPort?: number;
+  smtpSecure?: boolean;
+  smtpUser?: string;
+  smtpPass?: string;
+  mailFrom?: string;
 }
 
 export function loadConfig(): AppConfig {
@@ -41,6 +48,16 @@ export function loadConfig(): AppConfig {
     cookieSecure: process.env.COOKIE_SECURE === 'true',
     seedAdminUsername: process.env.SEED_ADMIN_USERNAME || 'admin1',
     seedAdminEmail: process.env.SEED_ADMIN_EMAIL || 'admin@skmtech.local',
-    seedAdminPassword: process.env.SEED_ADMIN_PASSWORD || 'Admin@123456',
+    // No hard-coded fallback password: a fresh install must set
+    // SEED_ADMIN_PASSWORD in .env (seed refuses to create the first
+    // admin without one).
+    seedAdminPassword: process.env.SEED_ADMIN_PASSWORD || '',
+    appPublicUrl: (process.env.APP_PUBLIC_URL || process.env.APP_ORIGIN || 'http://localhost:5173').replace(/\/$/, ''),
+    smtpHost: process.env.SMTP_HOST || '',
+    smtpPort: Number(process.env.SMTP_PORT || 587),
+    smtpSecure: process.env.SMTP_SECURE === 'true',
+    smtpUser: process.env.SMTP_USER || '',
+    smtpPass: process.env.SMTP_PASS || '',
+    mailFrom: process.env.MAIL_FROM || '',
   };
 }

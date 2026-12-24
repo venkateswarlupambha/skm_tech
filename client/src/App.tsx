@@ -4,6 +4,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { AppLayout } from './components/AppLayout';
 import { LoadingSpinner } from './components/UI';
 import { LoginPage } from './pages/LoginPage';
+import { ForgotPasswordPage, SetPasswordPage } from './pages/SetPasswordPage';
 
 // Admin pages
 import { AdminDashboardPage } from './pages/admin/AdminDashboardPage';
@@ -24,6 +25,7 @@ import { AdminSupportPage } from './pages/admin/AdminSupportPage';
 import { AdminReportsPage } from './pages/admin/AdminReportsPage';
 import { AdminAuditLogsPage } from './pages/admin/AdminAuditLogsPage';
 import { AdminSettingsPage } from './pages/admin/AdminSettingsPage';
+import { AdminApprovalsPage } from './pages/admin/AdminApprovalsPage';
 
 // Employee pages
 import { EmployeeDashboardPage } from './pages/employee/EmployeeDashboardPage';
@@ -67,12 +69,15 @@ export function App() {
       <BrowserRouter>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/set-password" element={<SetPasswordPage />} />
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
           <Route path="/" element={<RootRedirect />} />
 
           {/* Admin Portal */}
           <Route path="/admin/dashboard" element={<ProtectedRoute requireAdminPortal><AppLayout portal="admin"><AdminDashboardPage /></AppLayout></ProtectedRoute>} />
           <Route path="/admin/employees" element={<ProtectedRoute requireAdminPortal><AppLayout portal="admin"><AdminEmployeesPage /></AppLayout></ProtectedRoute>} />
           <Route path="/admin/employees/:id" element={<ProtectedRoute requireAdminPortal><AppLayout portal="admin"><AdminEmployeeDetailPage /></AppLayout></ProtectedRoute>} />
+          <Route path="/admin/approvals" element={<ProtectedRoute requireAdminPortal><AppLayout portal="admin"><AdminApprovalsPage /></AppLayout></ProtectedRoute>} />
           <Route path="/admin/hiring" element={<ProtectedRoute requireAdminPortal><AppLayout portal="admin"><AdminHiringPage /></AppLayout></ProtectedRoute>} />
           <Route path="/admin/attendance" element={<ProtectedRoute requireAdminPortal><AppLayout portal="admin"><AdminAttendancePage /></AppLayout></ProtectedRoute>} />
           <Route path="/admin/login-activity" element={<ProtectedRoute requireAdminPortal><AppLayout portal="admin"><AdminLoginActivityPage /></AppLayout></ProtectedRoute>} />

@@ -6,6 +6,7 @@ import { DB } from '../db/database.js';
 import { AppConfig } from '../config/env.js';
 import { isValidTimezone, nowIso } from '../config/timezone.js';
 import {
+  getManagedEmployeeScope,
   requireAdmin,
   requireAuth,
   requirePermission,
@@ -29,6 +30,12 @@ export function createAdminRoutes(db: DB, config: AppConfig): Router {
     res.json({
       companyName: s.company_name,
       hasLogo: Boolean(s.company_logo_path),
+      brandColor: typeof s.brand_color === 'string' && /^#[0-9a-fA-F]{6}$/.test(s.brand_color) ? s.brand_color : '#2563eb',
+      companyEmail: s.company_email || '',
+      companyPhone: s.company_phone || '',
+      companyWebsite: s.company_website || '',
+      country: s.country || 'United Kingdom',
+      currency: s.currency || 'GBP',
       timezone: s.timezone,
       dateFormat: s.date_format,
       timeFormat: s.time_format,
@@ -46,6 +53,99 @@ export function createAdminRoutes(db: DB, config: AppConfig): Router {
       return;
     }
     sendPrivateFile(_req, res, config.storageDir, logoPath, 'company-logo', 'image/png', true);
+  });
+
+
+  // Approvals Centre: everything waiting on an admin/manager in one place —
+  // leave, document verification, attendance corrections, shift swaps,
+  // support, overdue tasks, onboarding, and UK right-to-work/visa/passport
+  // expiries in the next 90 days.
+  router.get('/approvals', requireAuth, requireAdmin, async (req, res) => {
+    const scope = await getManagedEmployeeScope(db, req.auth!);
+    const inScope = (col: string) => (scope ? `AND ${col} IN (${scope.length ? scope.join(',') : -1})` : '');
+    const today = new Date().toISOString().slice(0, 10);
+    const in90 = new Date(Date.now() + 90 * 86400000).toISOString().slice(0, 10);
+
+    const [leave, documents, corrections, swaps, support, overdueTasks, onboarding, expiries] = await Promise.all([
+      db.prepare(
+        `SELECT lr.id, lr.start_date, lr.end_date, lr.total_days, lr.reason, lr.created_at,
+                e.id AS employee_id, e.full_name AS employee_name, e.employee_code, lt.name AS leave_type
+         FROM leave_requests lr JOIN employees e ON e.id = lr.employee_id
+         JOIN leave_types lt ON lt.id = lr.leave_type_id
+         WHERE lr.status = 'pending' ${inScope('lr.employee_id')} ORDER BY lr.start_date ASC LIMIT 100`
+      ).all(),
+      db.prepare(
+        `SELECT d.id, d.title, d.verification_status, d.expiry_date, d.created_at,
+                e.id AS employee_id, e.full_name AS employee_name, e.employee_code, dc.name AS category_name
+         FROM documents d LEFT JOIN employees e ON e.id = d.owner_employee_id
+         LEFT JOIN document_categories dc ON dc.id = d.category_id
+         WHERE d.verification_status IN ('submitted','pending_review','requires_info')
+         ${scope ? `AND d.owner_employee_id IN (${scope.length ? scope.join(',') : -1})` : ''}
+         ORDER BY d.created_at ASC LIMIT 100`
+      ).all(),
+      db.prepare(
+        `SELECT ac.id, ac.attendance_date, ac.reason, ac.created_at,
+                e.id AS employee_id, e.full_name AS employee_name, e.employee_code
+         FROM attendance_corrections ac JOIN employees e ON e.id = ac.employee_id
+         WHERE ac.status = 'pending' ${inScope('ac.employee_id')} ORDER BY ac.attendance_date ASC LIMIT 100`
+      ).all(),
+      db.prepare(
+        `SELECT ss.id, ss.reason, ss.created_at, e.id AS employee_id,
+                e.full_name AS employee_name, e.employee_code, t.full_name AS target_name
+         FROM shift_swaps ss JOIN employees e ON e.id = ss.requester_employee_id
+         LEFT JOIN employees t ON t.id = ss.target_employee_id
+         WHERE ss.status = 'pending' ${inScope('ss.requester_employee_id')} ORDER BY ss.created_at ASC LIMIT 100`
+      ).all(),
+      db.prepare(
+        `SELECT st.id, st.ticket_number, st.subject, st.category, st.priority, st.status, st.created_at,
+                e.id AS employee_id, e.full_name AS employee_name, e.employee_code
+         FROM support_tickets st JOIN employees e ON e.id = st.employee_id
+         WHERE st.status IN ('open','waiting_for_admin') ${inScope('st.employee_id')}
+         ORDER BY st.created_at ASC LIMIT 100`
+      ).all(),
+      db.prepare(
+        `SELECT DISTINCT t.id, t.title, t.priority, t.status, t.due_date,
+                e.id AS employee_id, e.full_name AS employee_name
+         FROM tasks t LEFT JOIN task_assignments ta ON ta.task_id = t.id
+         LEFT JOIN employees e ON e.id = ta.employee_id
+         WHERE t.due_date IS NOT NULL AND t.due_date < ? AND t.status NOT IN ('completed','cancelled')
+         ${scope ? `AND ta.employee_id IN (${scope.length ? scope.join(',') : -1})` : ''}
+         ORDER BY t.due_date ASC LIMIT 100`
+      ).all(today),
+      db.prepare(
+        `SELECT e.id AS employee_id, e.full_name AS employee_name, e.employee_code, e.start_date,
+                e.onboarding_status,
+                (SELECT COUNT(*) FROM employee_onboarding_items o WHERE o.employee_id = e.id AND o.is_completed = FALSE AND o.is_required = TRUE) AS pending_items
+         FROM employees e
+         WHERE e.employment_status = 'active' AND e.onboarding_status != 'completed' ${inScope('e.id')}
+         ORDER BY e.start_date ASC LIMIT 100`
+      ).all(),
+      db.prepare(
+        `SELECT id AS employee_id, full_name AS employee_name, employee_code,
+                right_to_work_status, visa_type, visa_expiry_date, passport_expiry_date
+         FROM employees
+         WHERE employment_status = 'active' ${inScope('id')}
+           AND ((visa_expiry_date IS NOT NULL AND visa_expiry_date <= ?)
+             OR (passport_expiry_date IS NOT NULL AND passport_expiry_date <= ?))
+         ORDER BY COALESCE(visa_expiry_date, passport_expiry_date) ASC LIMIT 100`
+      ).all(in90, in90),
+    ]);
+
+    const counts = {
+      leave: (leave as unknown[]).length,
+      documents: (documents as unknown[]).length,
+      corrections: (corrections as unknown[]).length,
+      swaps: (swaps as unknown[]).length,
+      support: (support as unknown[]).length,
+      overdueTasks: (overdueTasks as unknown[]).length,
+      onboarding: (onboarding as unknown[]).length,
+      expiries: (expiries as unknown[]).length,
+    };
+    res.json({
+      counts,
+      total: Object.values(counts).reduce((a, b) => a + b, 0),
+      items: { leave, documents, corrections, swaps, support, overdueTasks, onboarding, expiries },
+    });
   });
 
   // Audit Logs (Admin/Super Admin ONLY; never accessible to ordinary employees)
@@ -184,7 +284,28 @@ export function createAdminRoutes(db: DB, config: AppConfig): Router {
 
   router.put('/settings', requireAuth, requireStrictAdmin, requirePermission('settings', 'edit'), async (req, res, next) => {
     try {
-      const body = req.body as Record<string, unknown>;
+      const rawBody = req.body as Record<string, unknown>;
+      const ALLOWED_SETTING_KEYS = new Set([
+        'company_name','brand_color','company_email','company_phone','company_address','company_website',
+        'country','currency','timezone','date_format','time_format','week_start_day',
+        'attendance_grace_minutes','early_departure_grace_minutes','min_rest_hours_between_shifts',
+        'allow_employee_payslip_upload','allow_employee_profile_name_edit','default_annual_leave_days',
+        'task_priorities','support_categories','calendar_min_year','calendar_max_year',
+        'verification_require_notes_on_reject','report_default_format','session_idle_minutes',
+        'max_failed_logins','lockout_minutes',
+      ]);
+      const body: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(rawBody)) {
+        if (ALLOWED_SETTING_KEYS.has(k)) body[k] = v;
+      }
+      if (typeof body.brand_color === 'string' && !/^#[0-9a-fA-F]{6}$/.test(body.brand_color)) {
+        res.status(400).json({ error: 'Brand colour must be a hex colour like #2563eb' });
+        return;
+      }
+      if (typeof body.company_name === 'string' && (body.company_name.trim().length < 2 || body.company_name.length > 120)) {
+        res.status(400).json({ error: 'Company name must be 2-120 characters' });
+        return;
+      }
       if (typeof body.timezone === 'string' && !isValidTimezone(body.timezone)) {
         res.status(400).json({ error: 'Invalid IANA timezone identifier' });
         return;

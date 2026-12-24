@@ -66,15 +66,17 @@ describe('SKM TECH EMS — End-to-End API, Workflow & Security Suite', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  it('1. Blocks unauthenticated access and has no public signup/forgot-password', async () => {
+  it('1. Blocks unauthenticated access, has no public signup, and forgot-password is generic', async () => {
     const meRes = await request(app).get('/api/auth/me');
     expect(meRes.status).toBe(401);
 
     const signupRes = await request(app).post('/api/auth/register').send({ username: 'hacker' });
     expect(signupRes.status).toBe(404);
 
-    const forgotRes = await request(app).post('/api/auth/forgot-password').send({ email: 'a@b.com' });
-    expect(forgotRes.status).toBe(404);
+    // Forgot-password now exists but must be generic (no account enumeration, no token in response)
+    const forgotRes = await request(app).post('/api/auth/forgot-password').send({ identifier: 'a@b.com' });
+    expect(forgotRes.status).toBe(200);
+    expect(JSON.stringify(forgotRes.body)).not.toContain('token=');
   });
 
   it('2. Authenticates Super Admin, tracks login event, and handles brute-force lockout', async () => {
@@ -407,11 +409,11 @@ describe('SKM TECH EMS — End-to-End API, Workflow & Security Suite', () => {
     expect((await emp2Agent.get('/api/auth/me')).status).toBe(401);
 
     // Simulated session expiry records session_expired (not manual logout)
-    db.prepare(`UPDATE sessions SET expires_at = '2020-01-01T00:00:00.000Z' WHERE termination_reason = 'active'`).run();
+    await db.prepare(`UPDATE sessions SET expires_at = '2020-01-01T00:00:00.000Z' WHERE termination_reason = 'active'`).run();
     const expiredAttempt = await emp1Agent.get('/api/auth/me');
     expect(expiredAttempt.status).toBe(401);
 
-    const expiredEvents = db
+    const expiredEvents = await db
       .prepare(`SELECT * FROM login_events WHERE event_type = 'session_expired'`)
       .all();
     expect(expiredEvents.length).toBeGreaterThanOrEqual(1);

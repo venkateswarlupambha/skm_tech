@@ -20,6 +20,13 @@ import {
 import { recordAudit } from '../services/auditService.js';
 import { notifyAdmins, notifyUser } from '../services/notificationService.js';
 
+function validDocumentDate(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const year = Number(value.slice(0, 4));
+  return year >= 1950 && year <= 2100 ? value : null;
+}
+
 export function createDocumentRoutes(db: DB, config: AppConfig): Router {
   const router = Router();
   const uploadDoc = createUploadMiddleware(config.storageDir, 'documents', 25 * 1024 * 1024);
@@ -61,7 +68,7 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
          LEFT JOIN document_categories dc ON dc.id = d.category_id
          WHERE d.owner_employee_id = ?
             OR (d.scope IN ('company', 'policy') AND d.is_private = 0)
-         ORDER BY d.created_at DESC`
+         ORDER BY COALESCE(d.document_date, substr(d.created_at,1,10)) DESC, d.created_at DESC`
       )
       .all(auth.employeeId ?? -1);
     res.json({ documents: docs });
@@ -84,6 +91,7 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
       const folderName = (req.body.folderName || 'Supporting Documents').slice(0, 100);
       const notes = (req.body.notes || '').slice(0, 1000);
       const expiryDate = req.body.expiryDate || null;
+      const documentDate = validDocumentDate(req.body.documentDate) || nowIso().slice(0, 10);
       const now = nowIso();
 
       const ids: number[] = [];
@@ -96,8 +104,8 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
               `INSERT INTO documents (
                 title, category_id, folder_name, owner_employee_id, scope,
                 original_filename, stored_path, mime_type, file_size, version,
-                expiry_date, notes, is_private, verification_status, uploaded_by_user_id, created_at, updated_at
-              ) VALUES (?, ?, ?, ?, 'supporting', ?, ?, ?, ?, 1, ?, ?, 1, 'submitted', ?, ?, ?)`
+                expiry_date, document_date, notes, is_private, verification_status, uploaded_by_user_id, created_at, updated_at
+              ) VALUES (?, ?, ?, ?, 'supporting', ?, ?, ?, ?, 1, ?, ?, ?, 1, 'submitted', ?, ?, ?)`
             )
             .run(
               title,
@@ -109,6 +117,7 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
               f.mimetype || 'application/octet-stream',
               f.size,
               expiryDate,
+              documentDate,
               notes,
               auth.userId,
               now,
@@ -154,7 +163,7 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
 
   // Admin: list all documents
   router.get('/', requireAuth, requireAdmin, requirePermission('documents', 'view'), async (req, res) => {
-    const { scope, verificationStatus, categoryId, employeeId, folder, search } = req.query;
+    const { scope, verificationStatus, categoryId, employeeId, folder, search, year } = req.query;
     const conditions = ['1=1'];
     const params: (string | number)[] = [];
 
@@ -178,6 +187,10 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
       conditions.push('d.folder_name = ?');
       params.push(folder);
     }
+    if (year && Number(year) >= 1950 && Number(year) <= 2100) {
+      conditions.push(`substr(COALESCE(d.document_date, d.created_at), 1, 4) = ?`);
+      params.push(String(Number(year)));
+    }
     if (search && typeof search === 'string' && search.trim()) {
       const q = `%${search.trim()}%`;
       conditions.push(`(d.title LIKE ? OR d.original_filename LIKE ? OR e.full_name LIKE ?)`);
@@ -197,7 +210,7 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
          LEFT JOIN users uu ON uu.id = d.uploaded_by_user_id
          LEFT JOIN employees ue ON ue.user_id = uu.id
          WHERE ${conditions.join(' AND ')}
-         ORDER BY d.created_at DESC`
+         ORDER BY COALESCE(d.document_date, substr(d.created_at,1,10)) DESC, d.created_at DESC`
       )
       .all(...params);
 
@@ -221,6 +234,9 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
       const notes = (req.body.notes || '').slice(0, 1000);
       const expiryDate = req.body.expiryDate || null;
       const isPrivate = req.body.isPrivate === 'false' ? 0 : 1;
+      // Historical/backdated documents: the date the document belongs to
+      // (last year, 3+ years ago, ...) — defaults to today.
+      const documentDate = validDocumentDate(req.body.documentDate) || nowIso().slice(0, 10);
       const now = nowIso();
 
       const ids: number[] = [];
@@ -233,8 +249,8 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
               `INSERT INTO documents (
                 title, category_id, folder_name, owner_employee_id, scope,
                 original_filename, stored_path, mime_type, file_size, version,
-                expiry_date, notes, is_private, verification_status, uploaded_by_user_id, created_at, updated_at
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE, ?, ?, ?, 'pending_review', ?, ?, ?)`
+                expiry_date, document_date, notes, is_private, verification_status, uploaded_by_user_id, created_at, updated_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, 'pending_review', ?, ?, ?)`
             )
             .run(
               title,
@@ -247,6 +263,7 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
               f.mimetype || 'application/octet-stream',
               f.size,
               expiryDate,
+              documentDate,
               notes,
               isPrivate,
               req.auth!.userId,
@@ -292,7 +309,7 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
     try {
       const id = Number(req.params.id);
       const doc = await db.prepare(`SELECT * FROM documents WHERE id = ?`).get(id) as
-        | { id: number; stored_path: string; version: number; title: string; folder_name: string }
+        | { id: number; stored_path: string; version: number; title: string; folder_name: string; expiry_date: string | null; document_date: string | null }
         | undefined;
       if (!doc) {
         res.status(404).json({ error: 'Document not found' });
@@ -321,6 +338,8 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
           folder_name = COALESCE(?, folder_name),
           notes = COALESCE(?, notes),
           expiry_date = ?,
+          document_date = ?,
+          category_id = COALESCE(?, category_id),
           is_private = COALESCE(?, is_private),
           stored_path = ?,
           original_filename = COALESCE(?, original_filename),
@@ -333,7 +352,9 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
         req.body.title || null,
         req.body.folderName || null,
         req.body.notes ?? null,
-        req.body.expiryDate !== undefined ? req.body.expiryDate || null : null,
+        req.body.expiryDate !== undefined ? req.body.expiryDate || null : doc.expiry_date,
+        req.body.documentDate !== undefined ? validDocumentDate(req.body.documentDate) : doc.document_date,
+        req.body.categoryId ? Number(req.body.categoryId) : null,
         req.body.isPrivate !== undefined ? (req.body.isPrivate === 'false' || req.body.isPrivate === false ? 0 : 1) : null,
         newStoredPath,
         newFilename,

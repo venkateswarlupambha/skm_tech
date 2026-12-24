@@ -18,6 +18,9 @@ interface AuthContextValue {
 const DEFAULT_PUBLIC: PublicSettings = {
   companyName: 'SKM TECH PVT LTD',
   hasLogo: false,
+  brandColor: '#2563eb',
+  country: 'United Kingdom',
+  currency: 'GBP',
   timezone: 'Europe/London',
   dateFormat: 'DD/MM/YYYY',
   timeFormat: '24h',
@@ -53,6 +56,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUnreadNotifications(0);
     }
   }, []);
+
+  useEffect(() => {
+    const colour = publicSettings.brandColor;
+    if (colour && /^#[0-9a-fA-F]{6}$/.test(colour)) {
+      document.documentElement.style.setProperty('--brand', colour);
+    }
+    document.title = `${publicSettings.companyName} — Employee Management System`;
+  }, [publicSettings.brandColor, publicSettings.companyName]);
 
   useEffect(() => {
     (async () => {

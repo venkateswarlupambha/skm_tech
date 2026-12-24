@@ -20,3 +20,48 @@
     opacity: 0.65;
   }
 }
+
+:root {
+  --brand: #2563eb;
+}
+
+@layer base {
+  /* Visible keyboard focus everywhere (accessibility) */
+  :focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: 2px;
+  }
+
+  /* Comfortable touch targets on small screens */
+  @media (max-width: 640px) {
+    input, select, textarea {
+      font-size: 16px; /* stops iOS Safari auto-zoom on focus */
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@layer components {
+  .btn-brand {
+    background-color: var(--brand);
+    color: #fff;
+  }
+  .btn-brand:hover {
+    filter: brightness(0.92);
+  }
+  .text-brand {
+    color: var(--brand);
+  }
+  .bg-brand {
+    background-color: var(--brand);
+  }
+  .border-brand {
+    border-color: var(--brand);
+  }
+}

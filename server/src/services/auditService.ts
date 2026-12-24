@@ -14,6 +14,25 @@ export interface AuditInput {
   ipAddress?: string;
 }
 
+const SENSITIVE_KEYS = new Set([
+  'password', 'password_hash', 'newPassword', 'ni_number', 'niNumber',
+  'share_code', 'shareCode', 'passport_number', 'passportNumber',
+  'token', 'token_hash',
+]);
+
+/** Deep-copy a value for the audit log with secrets/UK identity numbers removed (GDPR data minimisation). */
+export function redactForAudit(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(redactForAudit);
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      out[k] = SENSITIVE_KEYS.has(k) ? '[redacted]' : redactForAudit(v);
+    }
+    return out;
+  }
+  return value;
+}
+
 export async function recordAudit(db: DB, input: AuditInput): Promise<void> {
   const actorName = input.actorName || (input.actorUserId ? await resolveActorName(db, input.actorUserId) : 'System');
   await db.prepare(
@@ -28,8 +47,8 @@ export async function recordAudit(db: DB, input: AuditInput): Promise<void> {
     input.entityType,
     input.entityId != null ? String(input.entityId) : '',
     input.details ?? '',
-    input.previousValue !== undefined ? JSON.stringify(input.previousValue) : null,
-    input.newValue !== undefined ? JSON.stringify(input.newValue) : null,
+    input.previousValue !== undefined ? JSON.stringify(redactForAudit(input.previousValue)) : null,
+    input.newValue !== undefined ? JSON.stringify(redactForAudit(input.newValue)) : null,
     input.reason ?? '',
     input.ipAddress ?? '',
     nowIso()

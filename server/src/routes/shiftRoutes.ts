@@ -478,7 +478,7 @@ export function createShiftRoutes(db: DB): Router {
               )
               .get(empId, d, shiftType.start_time);
             if (!exists) {
-              insertShift.run(
+              await insertShift.run(
                 empId,
                 data.departmentId ?? emp?.department_id ?? null,
                 shiftType.id,

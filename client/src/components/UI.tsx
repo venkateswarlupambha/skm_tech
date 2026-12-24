@@ -108,6 +108,7 @@ export function StatCard({
   const Tag = onClick ? 'button' : 'div';
   return (
     <Tag
+      type={onClick ? 'button' : undefined}
       onClick={onClick}
       className={`text-left rounded-xl border p-4 shadow-xs transition ${toneMap[tone]} ${
         onClick ? 'hover:shadow-md cursor-pointer' : ''
@@ -133,16 +134,33 @@ export function Modal({
   children: React.ReactNode;
   maxWidth?: string;
 }) {
+  React.useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', onKey);
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = '';
+    };
+  }, [open, onClose]);
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
-      <div className={`bg-white rounded-2xl shadow-xl border border-slate-200 w-full ${maxWidth} max-h-[90vh] flex flex-col`}>
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/50 backdrop-blur-xs" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        onClick={(e) => e.stopPropagation()}
+        className={`bg-white rounded-t-2xl sm:rounded-2xl shadow-xl border border-slate-200 w-full ${maxWidth} max-h-[92vh] flex flex-col`}
+      >
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200">
           <h3 className="text-base font-semibold text-slate-900">{title}</h3>
           <button
             type="button"
             onClick={onClose}
-            className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+            aria-label="Close dialog"
+            className="p-2 -m-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100"
           >
             <X className="w-5 h-5" />
           </button>
@@ -170,13 +188,13 @@ export function AlertBanner({
   };
   const Icon = type === 'error' ? AlertCircle : type === 'success' ? CheckCircle2 : Info;
   return (
-    <div className={`flex items-start justify-between gap-3 px-4 py-3 rounded-xl border text-sm mb-4 ${styles[type]}`}>
+    <div role={type === 'error' ? 'alert' : 'status'} className={`flex items-start justify-between gap-3 px-4 py-3 rounded-xl border text-sm mb-4 ${styles[type]}`}>
       <div className="flex items-start gap-2.5">
         <Icon className="w-4 h-4 mt-0.5 shrink-0" />
         <span>{message}</span>
       </div>
       {onDismiss && (
-        <button type="button" onClick={onDismiss} className="opacity-70 hover:opacity-100">
+        <button type="button" onClick={onDismiss} aria-label="Dismiss message" className="opacity-70 hover:opacity-100 p-1 -m-1">
           <X className="w-4 h-4" />
         </button>
       )}
@@ -186,7 +204,7 @@ export function AlertBanner({
 
 export function LoadingSpinner({ label = 'Loading...' }: { label?: string }) {
   return (
-    <div className="flex items-center justify-center py-12 text-slate-500 gap-2.5 text-sm">
+    <div role="status" aria-live="polite" className="flex items-center justify-center py-12 text-slate-500 gap-2.5 text-sm">
       <Loader2 className="w-5 h-5 animate-spin text-blue-600" />
       <span>{label}</span>
     </div>

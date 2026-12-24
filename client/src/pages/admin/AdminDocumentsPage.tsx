@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Upload, Download, Trash2, Edit2 } from 'lucide-react';
-import { apiFetch, formatDateTime } from '../../api/client';
+import { Upload, Download, Trash2, Edit2, Folder, FolderOpen, ChevronRight, LayoutGrid, List } from 'lucide-react';
+import { apiFetch, formatDateTime, formatUkDate } from '../../api/client';
 import { EmployeeRow } from '../../types';
 import { AlertBanner, EmptyState, LoadingSpinner, Modal, PageHeader, StatusBadge } from '../../components/UI';
 
@@ -23,12 +23,17 @@ export function AdminDocumentsPage() {
     ownerEmployeeId: '',
     categoryId: '',
     folderName: 'General',
+    documentDate: '',
     expiryDate: '',
     notes: '',
     isPrivate: true,
   });
   const [editTitle, setEditTitle] = useState('');
   const [editFolder, setEditFolder] = useState('');
+  const [editDate, setEditDate] = useState('');
+  const [view, setView] = useState<'folders' | 'table'>('folders');
+  const [yearFilter, setYearFilter] = useState('all');
+  const [openFolders, setOpenFolders] = useState<Record<string, boolean>>({});
 
   const load = async () => {
     setLoading(true);
@@ -67,6 +72,7 @@ export function AdminDocumentsPage() {
       if (form.categoryId) fd.append('categoryId', form.categoryId);
       fd.append('folderName', form.folderName);
       if (form.expiryDate) fd.append('expiryDate', form.expiryDate);
+      if (form.documentDate) fd.append('documentDate', form.documentDate);
       fd.append('notes', form.notes);
       fd.append('isPrivate', String(form.isPrivate));
 
@@ -85,18 +91,62 @@ export function AdminDocumentsPage() {
     if (!editDoc) return;
     await apiFetch(`/api/documents/${editDoc.id}`, {
       method: 'PUT',
-      body: JSON.stringify({ title: editTitle, folderName: editFolder }),
+      body: JSON.stringify({ title: editTitle, folderName: editFolder, documentDate: editDate || undefined }),
     });
     setEditDoc(null);
     setSuccess('Document updated.');
     await load();
   };
 
+  const docYear = (d: Record<string, unknown>) => String(d.document_date || d.created_at || '').slice(0, 4) || 'Unknown year';
+  const years = Array.from(new Set(docs.map(docYear))).sort().reverse();
+  const visibleDocs = docs.filter((d) => {
+    if (yearFilter !== 'all' && docYear(d) !== yearFilter) return false;
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return [d.title, d.original_filename, d.employee_name, d.employee_code, d.category_name, d.folder_name, docYear(d)]
+      .some((v) => String(v ?? '').toLowerCase().includes(q));
+  });
+  // Folder tree: Employee (or Company) -> Year -> Category/Folder
+  const folderTree = new Map<string, Map<string, Map<string, Array<Record<string, unknown>>>>>();
+  for (const d of visibleDocs) {
+    const owner = d.employee_name ? `${d.employee_name} (${d.employee_code || ''})` : 'Company documents';
+    const year = docYear(d);
+    const folder = String(d.folder_name || d.category_name || 'General');
+    if (!folderTree.has(owner)) folderTree.set(owner, new Map());
+    const byYear = folderTree.get(owner)!;
+    if (!byYear.has(year)) byYear.set(year, new Map());
+    const byFolder = byYear.get(year)!;
+    if (!byFolder.has(folder)) byFolder.set(folder, []);
+    byFolder.get(folder)!.push(d);
+  }
+  const toggleFolder = (key: string) => setOpenFolders((prev) => ({ ...prev, [key]: !(prev[key] ?? true) }));
+  const isOpen = (key: string) => openFolders[key] ?? true;
+
+  const docRow = (d: Record<string, unknown>) => (
+    <div key={String(d.id)} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg hover:bg-slate-50">
+      <div className="min-w-0">
+        <div className="text-sm font-medium text-slate-900 truncate">{String(d.title)}</div>
+        <div className="text-xs text-slate-500 truncate">
+          {String(d.original_filename)} • {formatUkDate(String(d.document_date || d.created_at || ''))}
+          {d.category_name ? ` • ${String(d.category_name)}` : ''}
+          {Number(d.is_private) === 1 ? ' • Private' : ' • Shared'}
+        </div>
+      </div>
+      <div className="flex items-center gap-2 shrink-0">
+        <StatusBadge status={String(d.verification_status)} />
+        <a href={`/api/documents/${d.id}/download`} aria-label={`Download ${String(d.title)}`} className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg"><Download className="w-4 h-4" /></a>
+        <button type="button" aria-label={`Rename or move ${String(d.title)}`} onClick={() => { setEditDoc(d); setEditTitle(String(d.title)); setEditFolder(String(d.folder_name)); setEditDate(String(d.document_date || '')); }} className="p-1.5 text-slate-500 hover:bg-slate-100 rounded-lg"><Edit2 className="w-4 h-4" /></button>
+        <button type="button" aria-label={`Delete ${String(d.title)}`} onClick={async () => { if (window.confirm('Delete this document?')) { await apiFetch(`/api/documents/${d.id}`, { method: 'DELETE' }); await load(); } }} className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg"><Trash2 className="w-4 h-4" /></button>
+      </div>
+    </div>
+  );
+
   return (
     <div>
       <PageHeader
         title="Document Management"
-        subtitle="Secure private document vault for company policies, contracts, certificates, and employee files"
+        subtitle="Folder view by employee, year and document type — including historical documents from previous years"
         actions={
           <button type="button" onClick={() => setUploadOpen(true)} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-semibold">
             <Upload className="w-4 h-4" /> Upload Documents
@@ -105,7 +155,17 @@ export function AdminDocumentsPage() {
       />
       <AlertBanner type="error" message={error} onDismiss={() => setError(null)} />
       <AlertBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
-      <div className="mb-4"><input value={search} onChange={(e)=>setSearch(e.target.value)} placeholder="Search..." className="px-3 py-2 border border-slate-300 rounded-lg text-sm w-full sm:w-72" /></div>
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <input value={search} onChange={(e)=>setSearch(e.target.value)} placeholder="Search documents, employees, years..." aria-label="Search documents" className="px-3 py-2 border border-slate-300 rounded-lg text-sm w-full sm:w-72 bg-white" />
+        <select value={yearFilter} onChange={(e) => setYearFilter(e.target.value)} aria-label="Filter by document year" className="px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white">
+          <option value="all">All years</option>
+          {years.map((y) => <option key={y} value={y}>{y}</option>)}
+        </select>
+        <div className="ml-auto flex rounded-lg border border-slate-200 bg-white p-0.5" role="group" aria-label="Document view">
+          <button type="button" aria-pressed={view === 'folders'} onClick={() => setView('folders')} className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium ${view === 'folders' ? 'bg-slate-900 text-white' : 'text-slate-600'}`}><LayoutGrid className="w-3.5 h-3.5" /> Folders</button>
+          <button type="button" aria-pressed={view === 'table'} onClick={() => setView('table')} className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium ${view === 'table' ? 'bg-slate-900 text-white' : 'text-slate-600'}`}><List className="w-3.5 h-3.5" /> Table</button>
+        </div>
+      </div>
 
       <div className="mb-4 flex flex-wrap gap-2">
         {['all', 'company', 'policy', 'contract', 'employee', 'supporting', 'certificate', 'other'].map((s) => (
@@ -115,7 +175,47 @@ export function AdminDocumentsPage() {
         ))}
       </div>
 
-      {loading ? <LoadingSpinner /> : docs.length === 0 ? <EmptyState title="No documents uploaded" /> : (
+      {loading ? <LoadingSpinner /> : visibleDocs.length === 0 ? (
+        <EmptyState title={docs.length === 0 ? 'No documents uploaded yet' : 'No documents match your search'} description="Upload documents — including historical files from previous years — and they will be organised here by employee, year and type." />
+      ) : view === 'folders' ? (
+        <div className="space-y-3">
+          {Array.from(folderTree.entries()).map(([owner, byYear]) => (
+            <section key={owner} className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden" aria-label={`Documents for ${owner}`}>
+              <button type="button" onClick={() => toggleFolder(owner)} aria-expanded={isOpen(owner)} className="w-full flex items-center gap-2 px-4 py-3 text-left hover:bg-slate-50">
+                <ChevronRight className={`w-4 h-4 text-slate-400 transition-transform ${isOpen(owner) ? 'rotate-90' : ''}`} />
+                {isOpen(owner) ? <FolderOpen className="w-5 h-5 text-amber-500" /> : <Folder className="w-5 h-5 text-amber-500" />}
+                <span className="text-sm font-semibold text-slate-900">{owner}</span>
+                <span className="text-xs text-slate-500">{Array.from(byYear.values()).reduce((n, byFolder) => n + Array.from(byFolder.values()).reduce((m, arr) => m + arr.length, 0), 0)} document(s)</span>
+              </button>
+              {isOpen(owner) && (
+                <div className="px-3 pb-3 space-y-2">
+                  {Array.from(byYear.entries()).sort((a, b) => b[0].localeCompare(a[0])).map(([year, byFolder]) => (
+                    <div key={year} className="rounded-lg border border-slate-100">
+                      <button type="button" onClick={() => toggleFolder(`${owner}|${year}`)} aria-expanded={isOpen(`${owner}|${year}`)} className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-slate-50 rounded-lg">
+                        <ChevronRight className={`w-3.5 h-3.5 text-slate-400 transition-transform ${isOpen(`${owner}|${year}`) ? 'rotate-90' : ''}`} />
+                        <Folder className="w-4 h-4 text-amber-500" />
+                        <span className="text-sm font-medium text-slate-800">{year}</span>
+                      </button>
+                      {isOpen(`${owner}|${year}`) && (
+                        <div className="px-2 pb-2 space-y-1">
+                          {Array.from(byFolder.entries()).map(([folder, items]) => (
+                            <div key={folder}>
+                              <div className="flex items-center gap-1.5 px-2 pt-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                                <Folder className="w-3.5 h-3.5 text-slate-400" /> {folder} <span className="font-normal normal-case">({items.length})</span>
+                              </div>
+                              <div className="divide-y divide-slate-50">{items.map(docRow)}</div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          ))}
+        </div>
+      ) : (
         <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left">
@@ -130,7 +230,7 @@ export function AdminDocumentsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {docs.map((d) => (
+                {visibleDocs.map((d) => (
                   <tr key={String(d.id)}>
                     <td className="px-4 py-3">
                       <div className="font-semibold text-slate-900">{String(d.title)}</div>
@@ -182,9 +282,14 @@ export function AdminDocumentsPage() {
             {employees.map((e) => <option key={e.id} value={e.id}>{e.full_name} ({e.employee_code})</option>)}
           </select>
           <div className="grid grid-cols-2 gap-2">
-            <input placeholder="Folder Name" value={form.folderName} onChange={(e) => setForm({ ...form, folderName: e.target.value })} className="px-3 py-2 border border-slate-300 rounded-lg text-sm" />
-            <input type="date" value={form.expiryDate} onChange={(e) => setForm({ ...form, expiryDate: e.target.value })} className="px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+            <input placeholder="Folder Name (e.g. 2024/Contracts)" value={form.folderName} onChange={(e) => setForm({ ...form, folderName: e.target.value })} className="px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+            <label className="text-xs text-slate-600">Document date (for historical files)
+              <input type="date" value={form.documentDate} onChange={(e) => setForm({ ...form, documentDate: e.target.value })} className="mt-0.5 w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+            </label>
           </div>
+          <label className="block text-xs text-slate-600">Expiry date (optional)
+            <input type="date" value={form.expiryDate} onChange={(e) => setForm({ ...form, expiryDate: e.target.value })} className="mt-0.5 w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+          </label>
           <label className="flex items-center gap-2 text-xs text-slate-700">
             <input type="checkbox" checked={form.isPrivate} onChange={(e) => setForm({ ...form, isPrivate: e.target.checked })} />
             Keep private (restricted to owner & authorised Admins)
@@ -200,7 +305,10 @@ export function AdminDocumentsPage() {
       <Modal open={Boolean(editDoc)} onClose={() => setEditDoc(null)} title="Rename / Move Document">
         <form onSubmit={handleRename} className="space-y-3">
           <input required value={editTitle} onChange={(e) => setEditTitle(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
-          <input required value={editFolder} onChange={(e) => setEditFolder(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+          <input required value={editFolder} onChange={(e) => setEditFolder(e.target.value)} placeholder="Folder" className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+          <label className="block text-xs text-slate-600">Document date (year folder)
+            <input type="date" value={editDate} onChange={(e) => setEditDate(e.target.value)} className="mt-0.5 w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+          </label>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setEditDoc(null)} className="px-4 py-2 rounded-lg border border-slate-300 text-sm">Cancel</button>
             <button type="submit" className="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-semibold">Save</button>

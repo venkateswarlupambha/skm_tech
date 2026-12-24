@@ -1,8 +1,10 @@
 node_modules/
 dist/
-data/
-storage/
-backups/
+# Runtime data directories — anchored to the repo root so they can never
+# swallow source folders such as server/src/storage/ again.
+/data/
+/storage/
+/backups/
 .env
 *.log
 .DS_Store

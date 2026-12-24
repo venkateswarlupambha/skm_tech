@@ -287,7 +287,7 @@ export function createTimesheetRoutes(db: DB, config: AppConfig): Router {
         })
         .parse(req.body.mapping);
 
-      const absPath = resolvePrivateStoragePath(config.storageDir, imp.stored_path);
+      const absPath = await resolvePrivateStoragePath(config.storageDir, imp.stored_path);
       const sheet = await readSpreadsheet(absPath, `.${imp.file_type}`);
 
       const employees = await db.prepare(`SELECT id, employee_code, full_name FROM employees`).all() as Array<{
@@ -318,7 +318,7 @@ export function createTimesheetRoutes(db: DB, config: AppConfig): Router {
             message: `Missing or unmatched employee (${codeVal || nameVal || 'empty'})`,
             raw: row,
           });
-          return;
+          continue;
         }
 
         const dateStr = normalizeDateStr(row[mapping.date] || '');
@@ -329,7 +329,7 @@ export function createTimesheetRoutes(db: DB, config: AppConfig): Router {
             message: `Invalid or missing date "${row[mapping.date] || ''}"`,
             raw: row,
           });
-          return;
+          continue;
         }
 
         const key = `${emp.id}:${dateStr}`;
@@ -341,7 +341,7 @@ export function createTimesheetRoutes(db: DB, config: AppConfig): Router {
             message: `Duplicate row in file for ${emp.employee_code} on ${dateStr}`,
             raw: row,
           });
-          return;
+          continue;
         }
         seenInFile.add(key);
 
@@ -367,7 +367,7 @@ export function createTimesheetRoutes(db: DB, config: AppConfig): Router {
             message: 'Missing both Clock In time and Total Hours',
             raw: row,
           });
-          return;
+          continue;
         }
         validCount++;
       }
@@ -382,7 +382,7 @@ export function createTimesheetRoutes(db: DB, config: AppConfig): Router {
           `INSERT INTO timesheet_import_errors (import_id, row_number, severity, message, raw_row_json) VALUES (?, ?, ?, ?, ?)`
         );
         for (const iss of issues) {
-          insErr.run(importId, iss.rowNumber, iss.severity, iss.message, JSON.stringify(iss.raw));
+          await insErr.run(importId, iss.rowNumber, iss.severity, iss.message, JSON.stringify(iss.raw));
         }
       });
 
@@ -421,7 +421,7 @@ export function createTimesheetRoutes(db: DB, config: AppConfig): Router {
       }
 
       const mapping = JSON.parse(imp.column_mapping_json || '{}') as Record<string, string>;
-      const absPath = resolvePrivateStoragePath(config.storageDir, imp.stored_path);
+      const absPath = await resolvePrivateStoragePath(config.storageDir, imp.stored_path);
       const sheet = await readSpreadsheet(absPath, `.${imp.file_type}`);
       const tz = await getCompanyTimezone(db);
       const now = nowIso();

@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { Building2, Eye, EyeOff, Lock, ShieldCheck, UserRound } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { AlertBanner } from '../components/UI';
+import { companyInitials } from '../api/client';
+import { Link } from 'react-router-dom';
 
 export function LoginPage() {
   const { login, publicSettings } = useAuth();
@@ -42,7 +44,7 @@ export function LoginPage() {
               {publicSettings.hasLogo ? (
                 <img src="/api/admin/logo" alt="Company Logo" className="w-12 h-12 rounded-2xl object-cover bg-white" />
               ) : (
-                <div className="w-12 h-12 rounded-2xl bg-blue-600 flex items-center justify-center font-bold">SKM</div>
+                <div className="w-12 h-12 rounded-2xl bg-brand flex items-center justify-center font-bold" aria-hidden="true">{companyInitials(publicSettings.companyName)}</div>
               )}
               <div>
                 <div className="text-lg font-bold tracking-tight">{publicSettings.companyName}</div>
@@ -67,7 +69,7 @@ export function LoginPage() {
             {publicSettings.hasLogo ? (
               <img src="/api/admin/logo" alt="Company Logo" className="w-10 h-10 rounded-xl object-cover bg-white border border-slate-200" />
             ) : (
-              <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center font-bold">SKM</div>
+              <div className="w-10 h-10 rounded-xl bg-brand text-white flex items-center justify-center font-bold" aria-hidden="true">{companyInitials(publicSettings.companyName)}</div>
             )}
             <div>
               <div className="font-bold text-slate-900">{publicSettings.companyName}</div>
@@ -87,6 +89,7 @@ export function LoginPage() {
             <button
               type="button"
               onClick={() => setPortal('employee')}
+              aria-pressed={portal === 'employee'}
               className={`py-2.5 rounded-lg text-sm font-semibold transition-all duration-200 cursor-pointer border ${portal === 'employee' ? 'bg-blue-600 text-white shadow-sm border-blue-600' : 'bg-transparent text-slate-600 border-transparent hover:bg-white hover:text-blue-700 hover:border-blue-200'}`}
             >
               Employee
@@ -94,6 +97,7 @@ export function LoginPage() {
             <button
               type="button"
               onClick={() => setPortal('admin')}
+              aria-pressed={portal === 'admin'}
               className={`py-2.5 rounded-lg text-sm font-semibold transition-all duration-200 cursor-pointer border ${portal === 'admin' ? 'bg-slate-900 text-white shadow-sm border-slate-900' : 'bg-transparent text-slate-600 border-transparent hover:bg-white hover:text-slate-900 hover:border-slate-300'}`}
             >
               Admin
@@ -143,11 +147,15 @@ export function LoginPage() {
             <button
               type="submit"
               disabled={submitting}
-              className="w-full py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-semibold transition shadow-sm cursor-pointer disabled:cursor-not-allowed"
+              className="w-full py-3 px-4 rounded-xl btn-brand disabled:opacity-60 text-sm font-semibold transition shadow-sm cursor-pointer disabled:cursor-not-allowed"
             >
               {submitting ? 'Signing in...' : `Sign In as ${portal === 'admin' ? 'Admin' : 'Employee'}`}
             </button>
           </form>
+
+          <div className="mt-4 text-center text-sm">
+            <Link to="/forgot-password" className="text-brand font-medium hover:underline">Forgot your password?</Link>
+          </div>
 
           <div className="mt-6 flex items-start gap-2 text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-xl p-3">
             <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />

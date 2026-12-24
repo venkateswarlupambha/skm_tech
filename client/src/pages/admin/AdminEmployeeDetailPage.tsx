@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, KeyRound, Edit3, ShieldAlert } from 'lucide-react';
+import { ArrowLeft, KeyRound, Edit3, ShieldAlert, Mail, FileText, Ban } from 'lucide-react';
 import { apiFetch, formatDateTime, formatDurationMinutes } from '../../api/client';
 import { Department, EmployeeRow } from '../../types';
 import {
@@ -67,6 +67,10 @@ export function AdminEmployeeDetailPage() {
   const [newPassword, setNewPassword] = useState('');
   const [lifecycleReason, setLifecycleReason] = useState('');
   const [editForm, setEditForm] = useState<Record<string, string>>({});
+  const [inviteBusy, setInviteBusy] = useState(false);
+  const [preparedEmail, setPreparedEmail] = useState<{ to: string; subject: string; text: string } | null>(null);
+  const [offerModal, setOfferModal] = useState(false);
+  const [offerForm, setOfferForm] = useState({ salaryGbp: '', salaryPeriod: 'year', hoursPerWeek: '37.5', workLocation: '', probationMonths: '3', noticePeriod: '1 month', annualLeaveDays: '20', additionalTerms: '' });
 
   const load = async () => {
     setLoading(true);
@@ -168,6 +172,73 @@ export function AdminEmployeeDetailPage() {
     }
   };
 
+
+  const handleSendInvite = async () => {
+    setInviteBusy(true); setError(null); setSuccess(null); setPreparedEmail(null);
+    try {
+      const res = await apiFetch<{ sent: boolean; reason: string | null; prepared: { to: string; subject: string; text: string } | null; to: string }>(
+        `/api/employees/${id}/send-login-details`, { method: 'POST', body: JSON.stringify({}) }
+      );
+      if (res.sent) {
+        setSuccess(`Invite link emailed to ${res.to}. It expires in 72 hours and can be used once.`);
+      } else if (res.prepared) {
+        setPreparedEmail(res.prepared);
+        setSuccess('Email is not configured on the server yet, so here is the prepared invite email to copy and send.');
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to send invite');
+    } finally { setInviteBusy(false); }
+  };
+
+  const handleRevokeInvites = async () => {
+    if (!window.confirm('Revoke any outstanding invite/reset links for this employee?')) return;
+    try {
+      const res = await apiFetch<{ revoked: number }>(`/api/employees/${id}/revoke-invites`, { method: 'POST', body: JSON.stringify({}) });
+      setSuccess(res.revoked > 0 ? `Revoked ${res.revoked} outstanding link(s).` : 'No outstanding invite links to revoke.');
+      setPreparedEmail(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to revoke invites');
+    }
+  };
+
+  const handleOfferLetter = async (e: React.FormEvent) => {
+    e.preventDefault(); setError(null);
+    try {
+      const res = await fetch(`/api/employees/${id}/offer-letter`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          salaryGbp: offerForm.salaryGbp ? Number(offerForm.salaryGbp) : null,
+          salaryPeriod: offerForm.salaryPeriod,
+          hoursPerWeek: offerForm.hoursPerWeek ? Number(offerForm.hoursPerWeek) : null,
+          workLocation: offerForm.workLocation,
+          probationMonths: offerForm.probationMonths ? Number(offerForm.probationMonths) : null,
+          noticePeriod: offerForm.noticePeriod,
+          annualLeaveDays: offerForm.annualLeaveDays ? Number(offerForm.annualLeaveDays) : null,
+          additionalTerms: offerForm.additionalTerms,
+          saveToDocuments: true,
+        }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || 'Offer letter generation failed');
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Offer-Letter-${data?.employee.employee_code || id}.pdf`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setOfferModal(false);
+      setSuccess('Offer letter generated, downloaded, and saved to this employee\'s documents.');
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Offer letter generation failed');
+    }
+  };
+
   const toggleOnboarding = async (itemId: number, currentVal: number) => {
     try {
       await apiFetch(`/api/employees/${id}/onboarding/${itemId}`, {
@@ -217,8 +288,24 @@ export function AdminEmployeeDetailPage() {
                 <KeyRound className="w-3.5 h-3.5" /> Reset Password
               </button>
             )}
+            {user?.roleName === 'admin' && employee.user_id && (
+              <>
+                <button type="button" onClick={handleSendInvite} disabled={inviteBusy} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg btn-brand text-xs font-semibold disabled:opacity-60">
+                  <Mail className="w-3.5 h-3.5" /> {inviteBusy ? 'Sending…' : 'Email Invite Link'}
+                </button>
+                <button type="button" onClick={handleRevokeInvites} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-300 text-xs font-medium hover:bg-rose-50 hover:text-rose-700">
+                  <Ban className="w-3.5 h-3.5" /> Revoke Links
+                </button>
+              </>
+            )}
+            {user?.roleName === 'admin' && (
+              <button type="button" onClick={() => setOfferModal(true)} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-300 text-xs font-medium hover:bg-slate-50">
+                <FileText className="w-3.5 h-3.5" /> Offer Letter
+              </button>
+            )}
             <select
               defaultValue=""
+              aria-label="Lifecycle action"
               onChange={(e) => {
                 if (e.target.value) {
                   setLifecycleModal({ open: true, action: e.target.value });
@@ -241,6 +328,14 @@ export function AdminEmployeeDetailPage() {
 
       <AlertBanner type="error" message={error} onDismiss={() => setError(null)} />
       <AlertBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
+      {preparedEmail && (
+        <div className="mb-4 bg-amber-50 border border-amber-200 rounded-xl p-4 text-sm">
+          <div className="font-semibold text-amber-900 mb-1">Prepared invite email (copy and send)</div>
+          <div className="text-xs text-amber-800 mb-2">To: {preparedEmail.to} • Subject: {preparedEmail.subject}</div>
+          <textarea readOnly rows={10} value={preparedEmail.text} aria-label="Prepared invite email" className="w-full px-3 py-2 border border-amber-200 rounded-lg text-xs bg-white" onFocus={(e) => e.target.select()} />
+          <button type="button" onClick={() => { navigator.clipboard?.writeText(preparedEmail.text); setSuccess('Invite email copied to clipboard.'); }} className="mt-2 px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-medium">Copy email</button>
+        </div>
+      )}
 
       {/* 14 Tabs */}
       <div className="flex overflow-x-auto gap-1 border-b border-slate-200 mb-5 pb-px">
@@ -603,6 +698,40 @@ export function AdminEmployeeDetailPage() {
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setResetModal(false)} className="px-4 py-2 rounded-lg border border-slate-300 text-sm">Cancel</button>
             <button type="submit" className="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-semibold">Reset Password</button>
+          </div>
+        </form>
+      </Modal>
+
+
+      <Modal open={offerModal} onClose={() => setOfferModal(false)} title="Generate Offer Letter (PDF)" maxWidth="max-w-2xl">
+        <form onSubmit={handleOfferLetter} className="space-y-3">
+          <p className="text-xs text-slate-500">
+            Creates a branded offer-letter PDF in GBP, downloads it, and saves a copy to this employee's
+            documents under Employment Contract. It is a summary of terms — issue your full contract separately.
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+            <div><label className="block text-xs font-medium mb-1">Salary (£)</label>
+              <input type="number" min={0} step="0.01" value={offerForm.salaryGbp} onChange={(e) => setOfferForm({ ...offerForm, salaryGbp: e.target.value })} placeholder="e.g. 32000" className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" /></div>
+            <div><label className="block text-xs font-medium mb-1">Salary period</label>
+              <select value={offerForm.salaryPeriod} onChange={(e) => setOfferForm({ ...offerForm, salaryPeriod: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white">
+                <option value="year">Per year</option><option value="month">Per month</option><option value="hour">Per hour</option>
+              </select></div>
+            <div><label className="block text-xs font-medium mb-1">Hours per week</label>
+              <input type="number" min={0} step="0.5" value={offerForm.hoursPerWeek} onChange={(e) => setOfferForm({ ...offerForm, hoursPerWeek: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" /></div>
+            <div><label className="block text-xs font-medium mb-1">Place of work</label>
+              <input value={offerForm.workLocation} onChange={(e) => setOfferForm({ ...offerForm, workLocation: e.target.value })} placeholder="e.g. London office / Hybrid" className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" /></div>
+            <div><label className="block text-xs font-medium mb-1">Probation (months)</label>
+              <input type="number" min={0} max={24} value={offerForm.probationMonths} onChange={(e) => setOfferForm({ ...offerForm, probationMonths: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" /></div>
+            <div><label className="block text-xs font-medium mb-1">Notice period</label>
+              <input value={offerForm.noticePeriod} onChange={(e) => setOfferForm({ ...offerForm, noticePeriod: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" /></div>
+            <div><label className="block text-xs font-medium mb-1">Annual leave days (+ bank holidays)</label>
+              <input type="number" min={0} max={60} value={offerForm.annualLeaveDays} onChange={(e) => setOfferForm({ ...offerForm, annualLeaveDays: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" /></div>
+          </div>
+          <div><label className="block text-xs font-medium mb-1">Additional terms (optional)</label>
+            <textarea rows={3} value={offerForm.additionalTerms} onChange={(e) => setOfferForm({ ...offerForm, additionalTerms: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" /></div>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setOfferModal(false)} className="px-4 py-2 rounded-lg border border-slate-300 text-sm">Cancel</button>
+            <button type="submit" className="px-4 py-2 rounded-lg btn-brand text-sm font-semibold">Generate PDF</button>
           </div>
         </form>
       </Modal>

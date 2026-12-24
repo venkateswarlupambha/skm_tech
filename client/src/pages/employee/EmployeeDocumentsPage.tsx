@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Upload, Download } from 'lucide-react';
-import { apiFetch, formatDateTime } from '../../api/client';
+import { apiFetch, formatDateTime, formatUkDate } from '../../api/client';
 import { AlertBanner, EmptyState, LoadingSpinner, Modal, PageHeader, StatusBadge } from '../../components/UI';
 
 export function EmployeeDocumentsPage() {
@@ -8,6 +8,7 @@ export function EmployeeDocumentsPage() {
   const [categories, setCategories] = useState<Array<{ id: number; name: string }>>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [yearFilter, setYearFilter] = useState('all');
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
@@ -69,7 +70,13 @@ export function EmployeeDocumentsPage() {
         }
       />
       <AlertBanner type="error" message={error} onDismiss={() => setError(null)} />
-      <div className="mb-4"><input value={search} onChange={(e)=>setSearch(e.target.value)} placeholder="Search documents..." className="px-3 py-2 border border-slate-300 rounded-lg text-sm w-full sm:w-72" /></div>
+      <div className="mb-4 flex flex-wrap gap-2">
+        <input value={search} onChange={(e)=>setSearch(e.target.value)} placeholder="Search documents..." aria-label="Search documents" className="px-3 py-2 border border-slate-300 rounded-lg text-sm w-full sm:w-72 bg-white" />
+        <select value={yearFilter} onChange={(e) => setYearFilter(e.target.value)} aria-label="Filter by year" className="px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white">
+          <option value="all">All years</option>
+          {Array.from(new Set(docs.map((d) => String(d.document_date || d.created_at || '').slice(0, 4)))).sort().reverse().map((y) => <option key={y} value={y}>{y}</option>)}
+        </select>
+      </div>
       <AlertBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
 
       {loading ? <LoadingSpinner /> : docs.length === 0 ? <EmptyState title="No documents available" /> : (
@@ -86,11 +93,16 @@ export function EmployeeDocumentsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {docs.map((d) => (
+                {docs.filter((d) => {
+                  const year = String(d.document_date || d.created_at || '').slice(0, 4);
+                  if (yearFilter !== 'all' && year !== yearFilter) return false;
+                  const q = search.trim().toLowerCase();
+                  return !q || [d.title, d.original_filename, d.category_name, d.folder_name, year].some((v) => String(v ?? '').toLowerCase().includes(q));
+                }).map((d) => (
                   <tr key={String(d.id)}>
                     <td className="px-4 py-3">
                       <div className="font-semibold text-slate-900">{String(d.title)}</div>
-                      <div className="text-slate-500">{String(d.original_filename)}</div>
+                      <div className="text-slate-500">{String(d.original_filename)} • {formatUkDate(String(d.document_date || d.created_at || ''))}{d.folder_name ? ` • ${String(d.folder_name)}` : ''}</div>
                     </td>
                     <td className="px-4 py-3 capitalize">{String(d.category_name || d.scope)}</td>
                     <td className="px-4 py-3"><StatusBadge status={String(d.verification_status)} /></td>
