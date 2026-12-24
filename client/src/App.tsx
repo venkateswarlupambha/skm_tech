@@ -26,6 +26,7 @@ import { AdminReportsPage } from './pages/admin/AdminReportsPage';
 import { AdminAuditLogsPage } from './pages/admin/AdminAuditLogsPage';
 import { AdminSettingsPage } from './pages/admin/AdminSettingsPage';
 import { AdminApprovalsPage } from './pages/admin/AdminApprovalsPage';
+import { AdminImportPage } from './pages/admin/AdminImportPage';
 
 // Employee pages
 import { EmployeeDashboardPage } from './pages/employee/EmployeeDashboardPage';
@@ -79,6 +80,7 @@ export function App() {
           <Route path="/admin/employees/:id" element={<ProtectedRoute requireAdminPortal><AppLayout portal="admin"><AdminEmployeeDetailPage /></AppLayout></ProtectedRoute>} />
           <Route path="/admin/approvals" element={<ProtectedRoute requireAdminPortal><AppLayout portal="admin"><AdminApprovalsPage /></AppLayout></ProtectedRoute>} />
           <Route path="/admin/hiring" element={<ProtectedRoute requireAdminPortal><AppLayout portal="admin"><AdminHiringPage /></AppLayout></ProtectedRoute>} />
+          <Route path="/admin/import" element={<ProtectedRoute requireAdminPortal><AppLayout portal="admin"><AdminImportPage /></AppLayout></ProtectedRoute>} />
           <Route path="/admin/attendance" element={<ProtectedRoute requireAdminPortal><AppLayout portal="admin"><AdminAttendancePage /></AppLayout></ProtectedRoute>} />
           <Route path="/admin/login-activity" element={<ProtectedRoute requireAdminPortal><AppLayout portal="admin"><AdminLoginActivityPage /></AppLayout></ProtectedRoute>} />
           <Route path="/admin/calendar" element={<ProtectedRoute requireAdminPortal><AppLayout portal="admin"><AdminCalendarPage /></AppLayout></ProtectedRoute>} />

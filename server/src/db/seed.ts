@@ -25,6 +25,8 @@ export const RESOURCES = [
   'audit_logs',
   'settings',
   'roles',
+  'hiring',
+  'imports',
 ] as const;
 
 export const ACTIONS = [
@@ -115,7 +117,7 @@ export async function seedDatabase(db: DB, config: AppConfig): Promise<void> {
             const managerResources = new Set([
               'dashboard', 'employees', 'onboarding', 'attendance', 'login_activity',
               'calendar', 'shifts', 'leave', 'holidays', 'tasks', 'documents',
-              'notifications', 'support', 'announcements', 'reports',
+              'notifications', 'support', 'announcements', 'reports', 'hiring',
             ]);
             const managerActions = new Set(['view', 'create', 'edit', 'approve', 'reject', 'assign', 'download', 'export']);
             if (managerResources.has(perm.resource) && managerActions.has(perm.action)) {

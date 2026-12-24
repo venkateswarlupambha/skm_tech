@@ -23,6 +23,8 @@ import { createCommunicationRoutes } from './routes/communicationRoutes.js';
 import { createReportRoutes } from './routes/reportRoutes.js';
 import { createAdminRoutes } from './routes/adminRoutes.js';
 import { createSearchRoutes } from './routes/searchRoutes.js';
+import { createHiringRoutes } from './routes/hiringRoutes.js';
+import { createImportRoutes } from './routes/importRoutes.js';
 
 export function createApp(db: DB, config: AppConfig) {
   const app = express();
@@ -65,6 +67,8 @@ export function createApp(db: DB, config: AppConfig) {
   app.use('/api/reports', createReportRoutes(db));
   app.use('/api/admin', createAdminRoutes(db, config));
   app.use('/api/search', createSearchRoutes(db));
+  app.use('/api/hiring', createHiringRoutes(db, config));
+  app.use('/api/imports', createImportRoutes(db));
 
   // Serve built frontend in production
   const clientDistDir = path.resolve(process.cwd(), 'dist/client');

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Upload, Download } from 'lucide-react';
+import { Upload, Download, PenLine, CheckCircle2 } from 'lucide-react';
 import { apiFetch, formatDateTime, formatUkDate } from '../../api/client';
 import { AlertBanner, EmptyState, LoadingSpinner, Modal, PageHeader, StatusBadge } from '../../components/UI';
 
@@ -13,6 +13,9 @@ export function EmployeeDocumentsPage() {
   const [success, setSuccess] = useState<string | null>(null);
 
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [acceptDoc, setAcceptDoc] = useState<Record<string, unknown> | null>(null);
+  const [typedName, setTypedName] = useState('');
+  const [confirmed, setConfirmed] = useState(false);
   const [files, setFiles] = useState<FileList | null>(null);
   const [form, setForm] = useState({ title: '', categoryId: '', notes: '', expiryDate: '' });
 
@@ -58,6 +61,24 @@ export function EmployeeDocumentsPage() {
     }
   };
 
+  const handleAccept = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!acceptDoc) return;
+    try {
+      const res = await apiFetch<{ alreadyAccepted: boolean }>(`/api/documents/${acceptDoc.id}/accept`, {
+        method: 'POST',
+        body: JSON.stringify({ typedName, confirmed }),
+      });
+      setAcceptDoc(null); setTypedName(''); setConfirmed(false);
+      setSuccess(res.alreadyAccepted
+        ? 'You had already accepted this document — your original acceptance is on record.'
+        : 'Thank you — your acceptance has been recorded with the date and time.');
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Acceptance failed');
+    }
+  };
+
   return (
     <div>
       <PageHeader
@@ -89,7 +110,7 @@ export function EmployeeDocumentsPage() {
                   <th className="px-4 py-3">Category / Scope</th>
                   <th className="px-4 py-3">Verification Status</th>
                   <th className="px-4 py-3">Verified Date</th>
-                  <th className="px-4 py-3 text-right">Download</th>
+                  <th className="px-4 py-3">Acceptance</th><th className="px-4 py-3 text-right">Download</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -107,6 +128,18 @@ export function EmployeeDocumentsPage() {
                     <td className="px-4 py-3 capitalize">{String(d.category_name || d.scope)}</td>
                     <td className="px-4 py-3"><StatusBadge status={String(d.verification_status)} /></td>
                     <td className="px-4 py-3">{d.verified_at ? formatDateTime(String(d.verified_at)) : '—'}</td>
+                    <td className="px-4 py-3">
+                      {d.accepted_at ? (
+                        <span className="inline-flex items-center gap-1 text-emerald-700 font-medium">
+                          <CheckCircle2 className="w-3.5 h-3.5" /> Accepted {formatUkDate(String(d.accepted_at))}
+                        </span>
+                      ) : (
+                        <button type="button" onClick={() => { setAcceptDoc(d); setTypedName(''); setConfirmed(false); }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 text-white font-medium hover:bg-slate-700">
+                          <PenLine className="w-3.5 h-3.5" /> Read & Accept
+                        </button>
+                      )}
+                    </td>
                     <td className="px-4 py-3 text-right">
                       <a href={`/api/documents/${d.id}/download`} className="inline-flex items-center gap-1 text-blue-600 font-medium hover:underline">
                         <Download className="w-3.5 h-3.5" /> Download
@@ -136,6 +169,37 @@ export function EmployeeDocumentsPage() {
             <button type="submit" className="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-semibold">Submit</button>
           </div>
         </form>
+      </Modal>
+
+      <Modal open={Boolean(acceptDoc)} onClose={() => setAcceptDoc(null)} title="Accept Document">
+        {acceptDoc && (
+          <form onSubmit={handleAccept} className="space-y-3">
+            <p className="text-sm text-slate-600">
+              You are accepting <strong>{String(acceptDoc.title)}</strong>. Please download and read it first,
+              then type your full name exactly as it appears on your employee record.
+            </p>
+            <a href={`/api/documents/${acceptDoc.id}/download`} className="inline-flex items-center gap-1 text-sm text-blue-600 font-medium hover:underline">
+              <Download className="w-4 h-4" /> Download / read the document
+            </a>
+            <div>
+              <label className="block text-xs font-medium mb-1" htmlFor="typed-name">Type your full name</label>
+              <input id="typed-name" required value={typedName} onChange={(e) => setTypedName(e.target.value)}
+                placeholder="e.g. Jane Smith" className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+            </div>
+            <label className="flex items-start gap-2 text-xs text-slate-600">
+              <input type="checkbox" required checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} className="mt-0.5" />
+              I confirm I have read and accept this document. I understand this records my typed-name
+              acceptance with the date, time and IP address for the company audit trail.
+            </label>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setAcceptDoc(null)} className="px-4 py-2 rounded-lg border border-slate-300 text-sm">Cancel</button>
+              <button type="submit" disabled={!confirmed || typedName.trim().length < 2}
+                className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold disabled:opacity-50">
+                Accept Document
+              </button>
+            </div>
+          </form>
+        )}
       </Modal>
     </div>
   );

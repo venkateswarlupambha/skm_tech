@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, KeyRound, Edit3, ShieldAlert, Mail, FileText, Ban } from 'lucide-react';
-import { apiFetch, formatDateTime, formatDurationMinutes } from '../../api/client';
+import { apiFetch, formatDateTime, formatDurationMinutes, formatUkDate } from '../../api/client';
 import { Department, EmployeeRow } from '../../types';
 import {
   AlertBanner,
@@ -26,6 +26,7 @@ const TABS = [
   'Payslips',
   'Support',
   'Verification',
+  'Timeline',
   'Activity History',
 ] as const;
 
@@ -70,6 +71,7 @@ export function AdminEmployeeDetailPage() {
   const [inviteBusy, setInviteBusy] = useState(false);
   const [preparedEmail, setPreparedEmail] = useState<{ to: string; subject: string; text: string } | null>(null);
   const [offerModal, setOfferModal] = useState(false);
+  const [timeline, setTimeline] = useState<Array<{ date: string; type: string; title: string; detail: string }> | null>(null);
   const [offerForm, setOfferForm] = useState({ salaryGbp: '', salaryPeriod: 'year', hoursPerWeek: '37.5', workLocation: '', probationMonths: '3', noticePeriod: '1 month', annualLeaveDays: '20', additionalTerms: '' });
 
   const load = async () => {
@@ -102,6 +104,7 @@ export function AdminEmployeeDetailPage() {
         employmentType: e.employment_type || 'full_time',
         startDate: e.start_date || '',
         endDate: e.end_date || '',
+        probationEndDate: e.probation_end_date || '',
         onboardingStatus: e.onboarding_status || 'pending',
         adminNotes: e.admin_notes || '',
         roleName: e.role_name || 'employee',
@@ -117,6 +120,13 @@ export function AdminEmployeeDetailPage() {
     load();
   }, [id]);
 
+  useEffect(() => {
+    if (tab !== 'Timeline' || timeline !== null) return;
+    apiFetch<{ events: Array<{ date: string; type: string; title: string; detail: string }> }>(`/api/employees/${id}/timeline`)
+      .then((res) => setTimeline(res.events))
+      .catch((err) => setError(err instanceof Error ? err.message : 'Failed to load timeline'));
+  }, [tab, id, timeline]);
+
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -127,6 +137,7 @@ export function AdminEmployeeDetailPage() {
           ...editForm,
           departmentId: editForm.departmentId ? Number(editForm.departmentId) : null,
           endDate: editForm.endDate || null,
+          probationEndDate: editForm.probationEndDate || null,
           passportExpiryDate: editForm.passportExpiryDate || null,
           visaExpiryDate: editForm.visaExpiryDate || null,
         }),
@@ -337,7 +348,7 @@ export function AdminEmployeeDetailPage() {
         </div>
       )}
 
-      {/* 14 Tabs */}
+      {/* Tabs */}
       <div className="flex overflow-x-auto gap-1 border-b border-slate-200 mb-5 pb-px">
         {TABS.map((t) => (
           <button
@@ -608,6 +619,24 @@ export function AdminEmployeeDetailPage() {
           </div>
         )}
 
+        {tab === 'Timeline' && (
+          timeline === null ? <p className="text-xs text-slate-500">Loading timeline…</p> :
+          timeline.length === 0 ? <p className="text-xs text-slate-500">No timeline events yet.</p> : (
+            <ol className="relative border-l border-slate-200 ml-2 space-y-4">
+              {timeline.map((ev, i) => (
+                <li key={`${ev.date}-${ev.type}-${i}`} className="ml-4">
+                  <span className="absolute -left-1.5 mt-1.5 w-3 h-3 rounded-full bg-blue-500 border-2 border-white" aria-hidden="true" />
+                  <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                    {formatUkDate(ev.date)} • {ev.type}
+                  </div>
+                  <div className="text-sm font-medium text-slate-900 capitalize">{ev.title}</div>
+                  {ev.detail && <div className="text-xs text-slate-500">{ev.detail}</div>}
+                </li>
+              ))}
+            </ol>
+          )
+        )}
+
         {tab === 'Activity History' && (
           <div className="divide-y divide-slate-100 text-xs">
             {data.activityHistory.map((a) => (
@@ -677,6 +706,7 @@ export function AdminEmployeeDetailPage() {
               <div><label className="block text-xs font-medium mb-1">Right to Work Status</label><input value={editForm.rightToWorkStatus || ''} onChange={(e) => setEditForm({ ...editForm, rightToWorkStatus: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" /></div>
               <div><label className="block text-xs font-medium mb-1">Visa Type</label><input value={editForm.visaType || ''} onChange={(e) => setEditForm({ ...editForm, visaType: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" /></div>
               <div><label className="block text-xs font-medium mb-1">Visa Expiry</label><input type="date" value={editForm.visaExpiryDate || ''} onChange={(e) => setEditForm({ ...editForm, visaExpiryDate: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" /></div>
+              <div><label className="block text-xs font-medium mb-1">Probation End Date</label><input type="date" value={editForm.probationEndDate || ''} onChange={(e) => setEditForm({ ...editForm, probationEndDate: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" /></div>
             </div>
           </div>
           <div>

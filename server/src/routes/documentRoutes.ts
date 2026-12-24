@@ -63,14 +63,16 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
     const auth = req.auth!;
     const docs = await db
         .prepare(
-        `SELECT d.*, dc.name AS category_name
+        `SELECT d.*, dc.name AS category_name,
+                (SELECT MAX(a.accepted_at) FROM document_acceptances a
+                  WHERE a.document_id = d.id AND a.employee_id = ? AND a.document_version = d.version) AS accepted_at
          FROM documents d
          LEFT JOIN document_categories dc ON dc.id = d.category_id
          WHERE d.owner_employee_id = ?
             OR (d.scope IN ('company', 'policy') AND d.is_private = 0)
          ORDER BY COALESCE(d.document_date, substr(d.created_at,1,10)) DESC, d.created_at DESC`
       )
-      .all(auth.employeeId ?? -1);
+      .all(auth.employeeId ?? -1, auth.employeeId ?? -1);
     res.json({ documents: docs });
   });
 
@@ -558,6 +560,75 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
 
     const inline = req.query.inline === 'true';
     sendPrivateFile(req, res, config.storageDir, doc.stored_path, doc.original_filename, doc.mime_type, inline);
+  });
+
+  // Typed-name acceptance: the employee types their full name to record that
+  // they have read and accept a document (e.g. offer letter, policy). This is
+  // an auditable acceptance record — NOT a qualified electronic signature.
+  router.post('/:id/accept', requireAuth, async (req, res, next) => {
+    try {
+      const id = Number(req.params.id);
+      const auth = req.auth!;
+      const data = z.object({
+        typedName: z.string().trim().min(2).max(150),
+        confirmed: z.literal(true),
+      }).parse(req.body);
+      if (!auth.employeeId) { res.status(400).json({ error: 'Only an employee account can accept documents' }); return; }
+      const doc = await db.prepare(`SELECT * FROM documents WHERE id = ?`).get(id) as
+        | { id: number; title: string; version: number; owner_employee_id: number | null; scope: string; is_private: number }
+        | undefined;
+      if (!doc) { res.status(404).json({ error: 'Document not found' }); return; }
+      const isOwn = doc.owner_employee_id === auth.employeeId;
+      const isPublicCompanyDoc = (doc.scope === 'company' || doc.scope === 'policy') && doc.is_private === 0;
+      if (!isOwn && !isPublicCompanyDoc) { res.status(403).json({ error: 'Access denied to this document' }); return; }
+
+      const emp = await db.prepare(`SELECT full_name FROM employees WHERE id = ?`).get(auth.employeeId) as { full_name: string } | undefined;
+      const normalise = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
+      if (!emp || normalise(data.typedName) !== normalise(emp.full_name)) {
+        res.status(400).json({ error: 'Please type your full name exactly as it appears on your employee record' });
+        return;
+      }
+      const statement = `I, ${data.typedName.trim()}, confirm I have read and accept "${doc.title}" (version ${doc.version}).`;
+      const now = nowIso();
+      const r = await db.prepare(
+        `INSERT INTO document_acceptances (document_id, employee_id, user_id, typed_name, statement,
+           document_title, document_version, ip_address, user_agent, accepted_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (document_id, employee_id, document_version) DO NOTHING RETURNING id`
+      ).run(id, auth.employeeId, auth.userId, data.typedName.trim(), statement, doc.title, doc.version,
+        req.ip || '', String(req.headers['user-agent'] || '').slice(0, 500), now);
+      const alreadyAccepted = !r.lastInsertRowid;
+      if (!alreadyAccepted) {
+        await recordAudit(db, {
+          actorUserId: auth.userId, action: 'DOCUMENT_ACCEPTED', entityType: 'document', entityId: id,
+          details: `${emp.full_name} accepted "${doc.title}" (v${doc.version}) by typed-name acceptance`,
+          ipAddress: req.ip || '',
+        });
+        await notifyAdmins(db, {
+          category: 'documents', title: 'Document accepted',
+          message: `${emp.full_name} accepted "${doc.title}".`, linkUrl: `/admin/employees/${auth.employeeId}`,
+        });
+      }
+      res.json({ ok: true, alreadyAccepted, acceptedAt: now, statement });
+    } catch (err) { next(err); }
+  });
+
+  router.get('/:id/acceptances', requireAuth, async (req, res) => {
+    const id = Number(req.params.id);
+    const auth = req.auth!;
+    const doc = await db.prepare(`SELECT owner_employee_id FROM documents WHERE id = ?`).get(id) as
+      | { owner_employee_id: number | null } | undefined;
+    if (!doc) { res.status(404).json({ error: 'Document not found' }); return; }
+    const allowed = isAdminRole(auth.roleName)
+      || doc.owner_employee_id === auth.employeeId
+      || (auth.roleName === 'manager' && doc.owner_employee_id !== null && await canAccessEmployee(db, auth, doc.owner_employee_id));
+    if (!allowed) { res.status(403).json({ error: 'Access denied' }); return; }
+    const acceptances = await db.prepare(
+      `SELECT a.*, e.full_name AS employee_name, e.employee_code
+       FROM document_acceptances a JOIN employees e ON e.id = a.employee_id
+       WHERE a.document_id = ? ORDER BY a.accepted_at DESC`
+    ).all(id);
+    res.json({ acceptances });
   });
 
   router.delete('/:id', requireAuth, requireStrictAdmin, requirePermission('documents', 'delete'), async (req, res) => {

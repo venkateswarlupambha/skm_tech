@@ -58,6 +58,7 @@ const createEmployeeSchema = z.object({
     .nullable()
     .optional(),
   onboardingStatus: z.enum(['pending', 'in_progress', 'completed', 'on_hold']).default('pending'),
+  probationEndDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   adminNotes: z.string().max(2000).optional().default(''),
   createAccount: z.boolean().default(true),
   username: z.string().trim().min(3).max(80).optional(),
@@ -88,6 +89,7 @@ const updateEmployeeSchema = z.object({
   startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   onboardingStatus: z.enum(['pending', 'in_progress', 'completed', 'on_hold']).optional(),
+  probationEndDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   adminNotes: z.string().max(2000).optional(),
   roleName: z.enum(['admin', 'manager', 'employee']).optional(),
 });
@@ -517,6 +519,56 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
     });
   });
 
+  // Employee timeline: one chronological story — hiring, onboarding, leave,
+  // documents, acceptances, payslips (admin only), tasks, support, audit.
+  router.get('/:id/timeline', requireAuth, requireAdmin, async (req, res) => {
+    const id = Number(req.params.id);
+    if (!(await canAccessEmployee(db, req.auth!, id))) {
+      res.status(403).json({ error: 'Access denied to this employee record' });
+      return;
+    }
+    const emp = await db.prepare(`SELECT id, full_name, employee_code, start_date, probation_end_date FROM employees WHERE id = ?`).get(id) as
+      | { id: number; full_name: string; employee_code: string; start_date: string; probation_end_date: string | null } | undefined;
+    if (!emp) { res.status(404).json({ error: 'Employee not found' }); return; }
+    const viewerIsAdmin = isAdminRole(req.auth!.roleName);
+
+    type Event = { date: string; type: string; title: string; detail: string };
+    const events: Event[] = [];
+    const pushAll = (rows: Array<Record<string, unknown>>, map: (r: Record<string, unknown>) => Event) => {
+      for (const r of rows) events.push(map(r));
+    };
+
+    pushAll(await db.prepare(`SELECT * FROM employment_history WHERE employee_id = ?`).all(id) as Array<Record<string, unknown>>,
+      (r) => ({ date: String(r.effective_date), type: 'employment', title: String(r.event_type).replace(/_/g, ' '), detail: String(r.details || '') }));
+    pushAll(await db.prepare(
+      `SELECT lr.*, lt.name AS leave_type FROM leave_requests lr JOIN leave_types lt ON lt.id = lr.leave_type_id WHERE lr.employee_id = ?`
+    ).all(id) as Array<Record<string, unknown>>,
+      (r) => ({ date: String(r.start_date), type: 'leave', title: `${String(r.leave_type)} (${String(r.status)})`, detail: `${String(r.start_date)} to ${String(r.end_date)} • ${String(r.total_days)} day(s)${r.reason ? ` • ${String(r.reason)}` : ''}` }));
+    pushAll(await db.prepare(`SELECT * FROM documents WHERE owner_employee_id = ?`).all(id) as Array<Record<string, unknown>>,
+      (r) => ({ date: String(r.document_date || r.created_at).slice(0, 10), type: 'document', title: String(r.title), detail: `${String(r.folder_name || '')} • verification: ${String(r.verification_status).replace(/_/g, ' ')}` }));
+    pushAll(await db.prepare(`SELECT * FROM document_acceptances WHERE employee_id = ?`).all(id) as Array<Record<string, unknown>>,
+      (r) => ({ date: String(r.accepted_at).slice(0, 10), type: 'acceptance', title: `Accepted: ${String(r.document_title)}`, detail: `Typed-name acceptance by ${String(r.typed_name)}` }));
+    pushAll(await db.prepare(
+      `SELECT * FROM employee_onboarding_items WHERE employee_id = ? AND is_completed = TRUE AND completed_at IS NOT NULL`
+    ).all(id) as Array<Record<string, unknown>>,
+      (r) => ({ date: String(r.completed_at).slice(0, 10), type: 'onboarding', title: `Onboarding: ${String(r.title)}`, detail: 'Checklist item completed' }));
+    if (viewerIsAdmin) {
+      pushAll(await db.prepare(`SELECT * FROM payslips WHERE employee_id = ?`).all(id) as Array<Record<string, unknown>>,
+        (r) => ({ date: `${String(r.pay_year)}-${String(r.pay_month).padStart(2, '0')}-01`, type: 'payslip', title: String(r.title), detail: `Payslip ${String(r.pay_month)}/${String(r.pay_year)} • ${String(r.delivery_status)}` }));
+    }
+    pushAll(await db.prepare(
+      `SELECT t.* FROM tasks t JOIN task_assignments ta ON ta.task_id = t.id WHERE ta.employee_id = ?`
+    ).all(id) as Array<Record<string, unknown>>,
+      (r) => ({ date: String(r.due_date || r.created_at).slice(0, 10), type: 'task', title: String(r.title), detail: `Task • ${String(r.status).replace(/_/g, ' ')} • ${String(r.priority)} priority` }));
+    pushAll(await db.prepare(`SELECT * FROM support_tickets WHERE employee_id = ?`).all(id) as Array<Record<string, unknown>>,
+      (r) => ({ date: String(r.created_at).slice(0, 10), type: 'support', title: String(r.subject), detail: `${String(r.ticket_number)} • ${String(r.status).replace(/_/g, ' ')}` }));
+    if (emp.probation_end_date) {
+      events.push({ date: emp.probation_end_date, type: 'probation', title: 'Probation ends', detail: 'Probation review due by this date' });
+    }
+    events.sort((a, b) => b.date.localeCompare(a.date));
+    res.json({ employee: emp, events });
+  });
+
   // Hire / Create new employee
   router.post('/', requireAuth, requireStrictAdmin, requirePermission('employees', 'create'), async (req, res, next) => {
     try {
@@ -562,8 +614,8 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
               emergency_contact_name, emergency_contact_phone, emergency_contact_relation,
               ni_number, share_code, passport_number, passport_expiry_date, right_to_work_status, visa_type, visa_expiry_date,
               department_id, job_title, manager_employee_id, employment_type, employment_status,
-              start_date, end_date, onboarding_status, verification_status, admin_notes, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, 'not_submitted', ?, ?, ?)`
+              start_date, end_date, probation_end_date, onboarding_status, verification_status, admin_notes, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, 'not_submitted', ?, ?, ?)`
           )
           .run(
             userId,
@@ -588,6 +640,7 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
             data.employmentType,
             data.startDate,
             data.endDate ?? null,
+            data.probationEndDate ?? null,
             data.onboardingStatus,
             data.adminNotes,
             now,
@@ -683,6 +736,7 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
             employment_type = COALESCE(?, employment_type),
             start_date = COALESCE(?, start_date),
             end_date = ?,
+            probation_end_date = ?,
             onboarding_status = COALESCE(?, onboarding_status),
             admin_notes = COALESCE(?, admin_notes),
             updated_at = ?
@@ -709,6 +763,7 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
           data.employmentType ?? null,
           data.startDate ?? null,
           data.endDate !== undefined ? data.endDate : (existing.end_date as string | null),
+          data.probationEndDate !== undefined ? data.probationEndDate : ((existing.probation_end_date as string | null) ?? null),
           data.onboardingStatus ?? null,
           data.adminNotes ?? null,
           now,

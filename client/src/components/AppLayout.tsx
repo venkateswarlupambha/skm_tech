@@ -26,6 +26,7 @@ import {
   ArrowLeftRight,
   Search,
   Inbox,
+  FileUp,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch, companyInitials } from '../api/client';
@@ -63,6 +64,7 @@ export function AppLayout({
     { to: '/admin/employees', label: 'Employees', icon: Users },
     { to: '/admin/hiring', label: 'Hiring & Onboarding', icon: UserPlus },
     { to: '/admin/approvals', label: 'Approvals Centre', icon: Inbox },
+    ...(user?.roleName === 'admin' ? [{ to: '/admin/import', label: 'Import History Data', icon: FileUp }] : []),
     { to: '/admin/attendance', label: 'Attendance', icon: Clock },
     { to: '/admin/login-activity', label: 'Login Activity', icon: KeyRound },
     { to: '/admin/calendar', label: 'Calendar & Rota', icon: CalendarDays },

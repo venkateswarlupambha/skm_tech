@@ -20,6 +20,13 @@ export function errorHandler(
     res.status(err.status).json({ error: err.message });
     return;
   }
+  if (err instanceof Error && typeof (err as { status?: unknown }).status === 'number') {
+    const status = (err as unknown as { status: number }).status;
+    if (status >= 400 && status < 500) {
+      res.status(status).json({ error: err.message });
+      return;
+    }
+  }
   if (err instanceof ZodError) {
     res.status(400).json({
       error: 'Validation failed',

@@ -7,24 +7,41 @@ UK bank holidays, right-to-work fields) and brandable per company
 
 ## What it does
 
-- **People**: employee records with a 14-tab 360° view (profile, employment,
+- **People**: employee records with a 15-tab 360° view (profile, employment,
   attendance, rota, timesheets, leave, tasks, documents, payslips, support,
-  verification, full activity history), departments, managers, lifecycle
-  (activate / suspend / terminate / archive / rehire).
-- **Hiring & onboarding**: onboarding checklists per employee; branded
-  **offer-letter PDF** generation (saved to the employee's documents).
+  verification, chronological **timeline**, full activity history),
+  departments, managers, lifecycle (activate / suspend / terminate / archive
+  / rehire), probation end dates.
+- **Hiring & onboarding**: job openings and a **candidate pipeline**
+  (applied → screening → interview → offer → hired), interview scheduling
+  with emailed invitations, feedback/ratings/notes trail, one-click
+  **convert candidate → employee** (record + login account + secure invite
+  link + onboarding checklist + optional offer letter). Branded
+  **offer-letter PDF** generation, saved to the employee's documents.
+- **Historical import**: bulk **CSV import with dry-run preview** and a
+  row-by-row error report (UK DD/MM/YYYY dates, backdated joiners/leavers
+  from years ago, manager links, optional login accounts activated by
+  invite link). Downloadable template in **Import History Data**.
 - **Accounts & invites**: admins email a secure, expiring, single-use
   **invite link** — the employee sets their own password (no plain-text
   passwords). Resend/revoke invites, forgot-password by emailed reset link,
   admin password reset, disable accounts, login activity + audit logs.
 - **Approvals Centre**: leave, document verification, attendance corrections,
-  shift swaps, support, overdue tasks, onboarding and right-to-work/visa/
-  passport expiries (next 90 days) in one place.
+  shift swaps, support, overdue tasks, onboarding, right-to-work/visa/
+  passport expiries (next 90 days), probation ending soon and upcoming
+  interviews in one place — with **inline Approve/Reject** for leave,
+  documents, corrections and swaps.
+- **Reminders**: one click sends right-to-work/visa/passport, document-expiry
+  and probation-end reminders (90/30/7-day windows, deduplicated, emailed
+  when SMTP is configured, otherwise prepared for copy-and-send) plus in-app
+  notifications.
 - **Time**: attendance clock-in/out with breaks, rota/shift planning, swaps,
   timesheet CSV/Excel import, leave with balances, UK bank holidays seeded.
 - **Documents**: private document vault with a **folder view by employee →
   year → type**, historical/backdated documents (previous years), search,
-  verification workflow with history, expiry dates.
+  verification workflow with history, expiry dates, and **typed-name
+  acceptance** (employee types their full name to accept an offer letter or
+  policy; auditable record — not a qualified electronic signature).
 - **Payslips**: admin uploads/publishes payslip PDFs (single or bulk,
   auto-matched by employee code); employees view/download their own.
   (Payslip publishing only — no payroll/HMRC calculation.)

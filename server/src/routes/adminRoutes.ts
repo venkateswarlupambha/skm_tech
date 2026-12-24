@@ -19,6 +19,7 @@ import {
   getRelativeStoragePath,
   sendPrivateFile,
 } from '../storage/fileStorage.js';
+import { findDueReminders, runReminders } from '../services/reminderService.js';
 
 export function createAdminRoutes(db: DB, config: AppConfig): Router {
   const router = Router();
@@ -66,7 +67,9 @@ export function createAdminRoutes(db: DB, config: AppConfig): Router {
     const today = new Date().toISOString().slice(0, 10);
     const in90 = new Date(Date.now() + 90 * 86400000).toISOString().slice(0, 10);
 
-    const [leave, documents, corrections, swaps, support, overdueTasks, onboarding, expiries] = await Promise.all([
+    const in30 = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+    const in7 = new Date(Date.now() + 7 * 86400000).toISOString();
+    const [leave, documents, corrections, swaps, support, overdueTasks, onboarding, expiries, probation, interviews] = await Promise.all([
       db.prepare(
         `SELECT lr.id, lr.start_date, lr.end_date, lr.total_days, lr.reason, lr.created_at,
                 e.id AS employee_id, e.full_name AS employee_name, e.employee_code, lt.name AS leave_type
@@ -129,6 +132,20 @@ export function createAdminRoutes(db: DB, config: AppConfig): Router {
              OR (passport_expiry_date IS NOT NULL AND passport_expiry_date <= ?))
          ORDER BY COALESCE(visa_expiry_date, passport_expiry_date) ASC LIMIT 100`
       ).all(in90, in90),
+      db.prepare(
+        `SELECT id AS employee_id, full_name AS employee_name, employee_code, start_date, probation_end_date
+         FROM employees
+         WHERE employment_status = 'active' AND probation_end_date IS NOT NULL AND probation_end_date <= ? ${inScope('id')}
+         ORDER BY probation_end_date ASC LIMIT 100`
+      ).all(in30),
+      db.prepare(
+        `SELECT i.id, i.title, i.interview_type, i.scheduled_at, i.interviewers,
+                c.id AS candidate_id, c.full_name AS employee_name, c.job_title, c.department_id
+         FROM candidate_interviews i JOIN candidates c ON c.id = i.candidate_id
+         WHERE i.status = 'scheduled' AND i.scheduled_at <= ?
+         ${scope ? `AND c.department_id = ${req.auth!.departmentId ?? -1}` : ''}
+         ORDER BY i.scheduled_at ASC LIMIT 100`
+      ).all(in7),
     ]);
 
     const counts = {
@@ -140,12 +157,27 @@ export function createAdminRoutes(db: DB, config: AppConfig): Router {
       overdueTasks: (overdueTasks as unknown[]).length,
       onboarding: (onboarding as unknown[]).length,
       expiries: (expiries as unknown[]).length,
+      probation: (probation as unknown[]).length,
+      interviews: (interviews as unknown[]).length,
     };
     res.json({
       counts,
       total: Object.values(counts).reduce((a, b) => a + b, 0),
-      items: { leave, documents, corrections, swaps, support, overdueTasks, onboarding, expiries },
+      items: { leave, documents, corrections, swaps, support, overdueTasks, onboarding, expiries, probation, interviews },
     });
+  });
+
+  // Compliance reminders (RTW/visa/passport/probation/document expiry):
+  // preview what is due, then run to email + notify (deduplicated per window).
+  router.get('/reminders', requireAuth, requireStrictAdmin, async (_req, res) => {
+    const due = await findDueReminders(db);
+    res.json({ due, pending: due.filter((r) => !r.alreadySent).length });
+  });
+
+  router.post('/reminders/run', requireAuth, requireStrictAdmin, async (req, res, next) => {
+    try {
+      res.json(await runReminders(db, config, req.auth!.userId));
+    } catch (err) { next(err); }
   });
 
   // Audit Logs (Admin/Super Admin ONLY; never accessible to ordinary employees)

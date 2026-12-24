@@ -629,4 +629,129 @@ CREATE TABLE IF NOT EXISTS app_settings (
   updated_by_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
   updated_at TEXT NOT NULL
 );
+
+-- Phase 2: probation tracking (used by reminders + approvals)
+ALTER TABLE employees ADD COLUMN IF NOT EXISTS probation_end_date TEXT;
+CREATE INDEX IF NOT EXISTS idx_employees_probation ON employees(probation_end_date);
+
+-- 41. Job Openings (recruitment)
+CREATE TABLE IF NOT EXISTS job_openings (
+  id BIGSERIAL PRIMARY KEY,
+  title TEXT NOT NULL,
+  department_id BIGINT REFERENCES departments(id) ON DELETE SET NULL,
+  location TEXT NOT NULL DEFAULT '',
+  employment_type TEXT NOT NULL DEFAULT 'full_time' CHECK (employment_type IN ('full_time', 'part_time', 'contract', 'intern', 'temporary')),
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('draft', 'open', 'on_hold', 'filled', 'closed')),
+  openings_count INTEGER NOT NULL DEFAULT 1,
+  salary_min_gbp REAL,
+  salary_max_gbp REAL,
+  description TEXT NOT NULL DEFAULT '',
+  created_by_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_openings_status ON job_openings(status);
+
+-- 42. Candidates (interview pipeline)
+CREATE TABLE IF NOT EXISTS candidates (
+  id BIGSERIAL PRIMARY KEY,
+  opening_id BIGINT REFERENCES job_openings(id) ON DELETE SET NULL,
+  department_id BIGINT REFERENCES departments(id) ON DELETE SET NULL,
+  full_name TEXT NOT NULL,
+  email TEXT NOT NULL,
+  phone TEXT NOT NULL DEFAULT '',
+  job_title TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL DEFAULT '',
+  stage TEXT NOT NULL DEFAULT 'applied' CHECK (stage IN ('applied', 'screening', 'interview', 'offer', 'hired', 'rejected', 'withdrawn')),
+  rating INTEGER CHECK (rating IS NULL OR rating BETWEEN 1 AND 5),
+  salary_expectation_gbp REAL,
+  notice_period TEXT NOT NULL DEFAULT '',
+  right_to_work_notes TEXT NOT NULL DEFAULT '',
+  summary TEXT NOT NULL DEFAULT '',
+  converted_employee_id BIGINT REFERENCES employees(id) ON DELETE SET NULL,
+  stage_changed_at TEXT NOT NULL,
+  created_by_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_candidates_stage ON candidates(stage);
+CREATE INDEX IF NOT EXISTS idx_candidates_opening ON candidates(opening_id);
+CREATE INDEX IF NOT EXISTS idx_candidates_dept ON candidates(department_id);
+
+-- 43. Candidate Interviews
+CREATE TABLE IF NOT EXISTS candidate_interviews (
+  id BIGSERIAL PRIMARY KEY,
+  candidate_id BIGINT NOT NULL REFERENCES candidates(id) ON DELETE CASCADE,
+  title TEXT NOT NULL DEFAULT 'Interview',
+  interview_type TEXT NOT NULL DEFAULT 'video' CHECK (interview_type IN ('phone', 'video', 'in_person', 'assessment', 'other')),
+  scheduled_at TEXT NOT NULL,
+  duration_minutes INTEGER NOT NULL DEFAULT 60,
+  location_or_link TEXT NOT NULL DEFAULT '',
+  interviewers TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'scheduled' CHECK (status IN ('scheduled', 'completed', 'cancelled', 'no_show')),
+  feedback TEXT NOT NULL DEFAULT '',
+  rating INTEGER CHECK (rating IS NULL OR rating BETWEEN 1 AND 5),
+  created_by_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_interviews_candidate ON candidate_interviews(candidate_id);
+CREATE INDEX IF NOT EXISTS idx_interviews_when ON candidate_interviews(scheduled_at);
+
+-- 44. Candidate Notes / Feedback Trail
+CREATE TABLE IF NOT EXISTS candidate_notes (
+  id BIGSERIAL PRIMARY KEY,
+  candidate_id BIGINT NOT NULL REFERENCES candidates(id) ON DELETE CASCADE,
+  author_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
+  note TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_candidate_notes_candidate ON candidate_notes(candidate_id);
+
+-- 45. Document Acceptances (typed-name acceptance record with audit trail;
+-- this is NOT a qualified electronic signature)
+CREATE TABLE IF NOT EXISTS document_acceptances (
+  id BIGSERIAL PRIMARY KEY,
+  document_id BIGINT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+  employee_id BIGINT NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+  user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
+  typed_name TEXT NOT NULL,
+  statement TEXT NOT NULL,
+  document_title TEXT NOT NULL DEFAULT '',
+  document_version INTEGER NOT NULL DEFAULT 1,
+  ip_address TEXT NOT NULL DEFAULT '',
+  user_agent TEXT NOT NULL DEFAULT '',
+  accepted_at TEXT NOT NULL,
+  UNIQUE(document_id, employee_id, document_version)
+);
+CREATE INDEX IF NOT EXISTS idx_acceptances_employee ON document_acceptances(employee_id);
+
+-- 46. Reminder Log (dedupe for RTW/visa/passport/probation/document reminders)
+CREATE TABLE IF NOT EXISTS reminder_log (
+  id BIGSERIAL PRIMARY KEY,
+  reminder_type TEXT NOT NULL,
+  employee_id BIGINT NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+  due_date TEXT NOT NULL,
+  window_days INTEGER NOT NULL,
+  channel TEXT NOT NULL DEFAULT 'email',
+  status TEXT NOT NULL DEFAULT 'sent',
+  details TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  UNIQUE(reminder_type, employee_id, due_date, window_days)
+);
+CREATE INDEX IF NOT EXISTS idx_reminder_log_employee ON reminder_log(employee_id);
+
+-- 47. Historical Import Runs (audit of CSV imports)
+CREATE TABLE IF NOT EXISTS employee_import_runs (
+  id BIGSERIAL PRIMARY KEY,
+  filename TEXT NOT NULL DEFAULT 'pasted.csv',
+  total_rows INTEGER NOT NULL DEFAULT 0,
+  imported_rows INTEGER NOT NULL DEFAULT 0,
+  skipped_rows INTEGER NOT NULL DEFAULT 0,
+  error_rows INTEGER NOT NULL DEFAULT 0,
+  create_accounts BOOLEAN NOT NULL DEFAULT FALSE,
+  report_json TEXT NOT NULL DEFAULT '{}',
+  imported_by_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL
+);
 `;

@@ -105,7 +105,7 @@ const BOOL_COLS = new Set([
   'is_system','is_active','is_required','is_completed','must_change_password','require_during_shift',
   'is_default','is_read','crosses_midnight','is_auto_generated','is_resolved','is_late','is_early_departure','is_overnight',
   'is_internal_note','is_official','is_paid','is_primary','is_archived',
-  'is_cancelled','is_approved','is_verified','has_attachment','is_billable','is_locked'
+  'is_cancelled','is_approved','is_verified','has_attachment','is_billable','is_locked','create_accounts'
 ]);
 
 const INT_BOOL_COLS = new Set(['is_available', 'is_corrected', 'is_private', 'is_override']);

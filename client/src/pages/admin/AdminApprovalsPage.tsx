@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowRight, CalendarOff, CheckSquare, Clock, FileCheck2,
-  LifeBuoy, RefreshCw, ShieldAlert, UserPlus,
+  AlertTriangle, ArrowRight, CalendarClock, CalendarOff, Check, CheckSquare, Clock, FileCheck2,
+  LifeBuoy, Mail, RefreshCw, ShieldAlert, UserPlus, X,
 } from 'lucide-react';
-import { apiFetch, formatUkDate } from '../../api/client';
+import { useAuth } from '../../context/AuthContext';
+import { apiFetch, formatDateTime, formatUkDate } from '../../api/client';
 import { AlertBanner, EmptyState, LoadingSpinner, PageHeader, StatusBadge } from '../../components/UI';
 
 type Row = Record<string, string | number | null>;
@@ -68,13 +69,79 @@ const SECTIONS: Array<{
         r.right_to_work_status ? `RTW: ${r.right_to_work_status}` : null,
       ].filter(Boolean).join(' • '),
   },
+  {
+    key: 'probation', title: 'Probation ending soon', hint: 'Probation ends within 30 days (or already passed) — book the review', icon: CalendarClock,
+    link: '/admin/employees', linkLabel: 'Open employees',
+    describe: (r) => `Started ${formatUkDate(String(r.start_date))} • probation ends ${formatUkDate(String(r.probation_end_date))}`,
+  },
+  {
+    key: 'interviews', title: 'Interviews in the next 7 days', hint: 'Scheduled candidate interviews', icon: UserPlus,
+    link: '/admin/hiring', linkLabel: 'Open hiring pipeline',
+    describe: (r) => `${r.title} • ${r.job_title || ''} • ${String(r.interview_type).replace(/_/g, ' ')} • ${formatDateTime(String(r.scheduled_at))}${r.interviewers ? ` • with ${r.interviewers}` : ''}`,
+  },
 ];
 
 export function AdminApprovalsPage() {
   const [data, setData] = useState<ApprovalsPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [prepared, setPrepared] = useState<Array<{ to: string; subject: string; text: string }>>([]);
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const isAdmin = user?.roleName === 'admin';
+
+  // Inline approve/reject using the existing review endpoints.
+  const act = async (sectionKey: string, row: Row, decision: 'approved' | 'rejected') => {
+    const id = Number(row.id);
+    const key = `${sectionKey}-${id}-${decision}`;
+    let notes = '';
+    if (decision === 'rejected') {
+      notes = window.prompt('Reason for rejection (the employee will see this):') || '';
+      if (!notes.trim() && sectionKey === 'documents') {
+        setError('A reason is required when rejecting a document.');
+        return;
+      }
+      if (!notes.trim()) return;
+    }
+    setBusyKey(key); setError(null);
+    try {
+      if (sectionKey === 'leave') {
+        await apiFetch(`/api/leave/${id}/review`, { method: 'POST', body: JSON.stringify({ decision, reviewNotes: notes }) });
+      } else if (sectionKey === 'documents') {
+        await apiFetch(`/api/documents/${id}/verify`, {
+          method: 'POST',
+          body: JSON.stringify({ status: decision === 'approved' ? 'verified' : 'rejected', notes, verificationSource: 'Approvals Centre' }),
+        });
+      } else if (sectionKey === 'corrections') {
+        await apiFetch(`/api/attendance/corrections/${id}/review`, { method: 'POST', body: JSON.stringify({ decision, reviewNotes: notes }) });
+      } else if (sectionKey === 'swaps') {
+        await apiFetch(`/api/shifts/swaps/${id}/review`, { method: 'POST', body: JSON.stringify({ decision, reviewNotes: notes }) });
+      }
+      setSuccess(`${decision === 'approved' ? 'Approved' : 'Rejected'} — the employee has been notified.`);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Action failed');
+    } finally { setBusyKey(null); }
+  };
+
+  const runReminders = async () => {
+    setBusyKey('reminders'); setError(null); setPrepared([]);
+    try {
+      const res = await apiFetch<{ due: number; sent: number; emailed: number; prepared: Array<{ to: string; subject: string; text: string }>; skippedAlreadySent: number }>(
+        '/api/admin/reminders/run', { method: 'POST', body: JSON.stringify({}) }
+      );
+      setPrepared(res.prepared || []);
+      setSuccess(
+        res.sent === 0
+          ? `No new reminders to send (${res.due} due item(s), ${res.skippedAlreadySent} already reminded for this window).`
+          : `Sent ${res.sent} reminder(s): ${res.emailed} emailed${res.prepared.length ? `, ${res.prepared.length} prepared below to copy and send (SMTP not configured)` : ''}.`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Reminder run failed');
+    } finally { setBusyKey(null); }
+  };
 
   const load = async () => {
     setLoading(true);
@@ -97,12 +164,33 @@ export function AdminApprovalsPage() {
         title="Approvals Centre"
         subtitle="Everything waiting on you, in one place — leave, documents, rota, support and compliance expiries"
         actions={
-          <button type="button" onClick={load} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-300 text-xs font-medium hover:bg-slate-50">
-            <RefreshCw className="w-3.5 h-3.5" /> Refresh
-          </button>
+          <div className="flex flex-wrap gap-2">
+            {isAdmin && (
+              <button type="button" onClick={runReminders} disabled={busyKey === 'reminders'}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg btn-brand text-xs font-semibold disabled:opacity-60">
+                <Mail className="w-3.5 h-3.5" /> {busyKey === 'reminders' ? 'Sending…' : 'Send Expiry / Probation Reminders'}
+              </button>
+            )}
+            <button type="button" onClick={load} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-300 text-xs font-medium hover:bg-slate-50">
+              <RefreshCw className="w-3.5 h-3.5" /> Refresh
+            </button>
+          </div>
         }
       />
       <AlertBanner type="error" message={error} onDismiss={() => setError(null)} />
+      <AlertBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
+      {prepared.length > 0 && (
+        <div className="mb-4 bg-amber-50 border border-amber-200 rounded-xl p-4 text-sm space-y-3">
+          <div className="font-semibold text-amber-900">Prepared reminder emails (copy and send — SMTP is not configured yet)</div>
+          {prepared.map((m, i) => (
+            <div key={i}>
+              <div className="text-xs text-amber-800 mb-1">To: {m.to} • Subject: {m.subject}</div>
+              <textarea readOnly rows={6} value={m.text} aria-label={`Prepared reminder email to ${m.to}`}
+                className="w-full px-3 py-2 border border-amber-200 rounded-lg text-xs bg-white" onFocus={(e) => e.target.select()} />
+            </div>
+          ))}
+        </div>
+      )}
 
       {data && data.total === 0 ? (
         <EmptyState title="All caught up 🎉" description="Nothing is waiting for approval right now." />
@@ -136,7 +224,7 @@ export function AdminApprovalsPage() {
                       <div className="min-w-0">
                         <button
                           type="button"
-                          onClick={() => r.employee_id && navigate(`/admin/employees/${r.employee_id}`)}
+                          onClick={() => (section.key === 'interviews' ? navigate('/admin/hiring') : r.employee_id && navigate(`/admin/employees/${r.employee_id}`))}
                           className="text-sm font-medium text-slate-900 hover:text-brand hover:underline text-left"
                         >
                           {String(r.employee_name || 'Company')}
@@ -144,7 +232,23 @@ export function AdminApprovalsPage() {
                         </button>
                         <div className="text-xs text-slate-500 truncate">{section.describe(r)}</div>
                       </div>
-                      {section.key === 'documents' && <StatusBadge status={String(r.verification_status)} />}
+                      <div className="flex items-center gap-2 shrink-0">
+                        {section.key === 'documents' && <StatusBadge status={String(r.verification_status)} />}
+                        {['leave', 'corrections', 'swaps'].includes(section.key) || (section.key === 'documents' && isAdmin) ? (
+                          <>
+                            <button type="button" disabled={busyKey !== null}
+                              onClick={() => act(section.key, r, 'approved')}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold disabled:opacity-50">
+                              <Check className="w-3.5 h-3.5" /> Approve
+                            </button>
+                            <button type="button" disabled={busyKey !== null}
+                              onClick={() => act(section.key, r, 'rejected')}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-rose-300 text-rose-700 hover:bg-rose-50 text-xs font-semibold disabled:opacity-50">
+                              <X className="w-3.5 h-3.5" /> Reject
+                            </button>
+                          </>
+                        ) : null}
+                      </div>
                     </li>
                   ))}
                 </ul>

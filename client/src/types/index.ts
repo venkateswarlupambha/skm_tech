@@ -67,6 +67,7 @@ export interface EmployeeRow {
   employment_status: string;
   start_date: string;
   end_date: string | null;
+  probation_end_date?: string | null;
   onboarding_status: string;
   verification_status: string;
   admin_notes?: string;
