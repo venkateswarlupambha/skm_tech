@@ -165,7 +165,7 @@ export function AdminLoginActivityPage() {
       </div>
 
       {tab === 'status' && (
-        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
+        <div className="card overflow-hidden shadow-xs">
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left">
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase">
@@ -200,7 +200,7 @@ export function AdminLoginActivityPage() {
 
       {tab === 'history' && (
         <div>
-          <div className="bg-white rounded-xl border border-slate-200 p-3 mb-4 grid grid-cols-1 sm:grid-cols-5 gap-2">
+          <div className="card p-3 mb-4 grid grid-cols-1 sm:grid-cols-5 gap-2">
             <input value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && load()} placeholder="Search user, IP..." className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs" />
             <select value={empId} onChange={(e) => setEmpId(e.target.value)} className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white">
               <option value="">All Employees</option>
@@ -219,7 +219,7 @@ export function AdminLoginActivityPage() {
             <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs" />
             <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs" />
           </div>
-          <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
+          <div className="card overflow-hidden shadow-xs">
             <div className="overflow-x-auto">
               <table className="w-full text-xs text-left">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase">
@@ -251,7 +251,7 @@ export function AdminLoginActivityPage() {
       )}
 
       {tab === 'sessions' && (
-        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
+        <div className="card overflow-hidden shadow-xs">
           <table className="w-full text-xs text-left">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase">
               <tr>
@@ -282,7 +282,7 @@ export function AdminLoginActivityPage() {
       )}
 
       {tab === 'rules' && (
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
+        <div className="card p-4 shadow-xs">
           <div className="flex justify-between items-center mb-3">
             <h3 className="text-sm font-semibold text-slate-900">Expected Login Rules</h3>
             <button type="button" onClick={() => setRuleModal(true)} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold">

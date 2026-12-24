@@ -113,7 +113,7 @@ export function AdminTimesheetsPage() {
       <AlertBanner type="error" message={error} onDismiss={() => setError(null)} />
       <AlertBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
 
-      <div className="bg-white rounded-xl border border-slate-200 p-4 mb-6 shadow-xs">
+      <div className="card p-4 mb-6 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div className="flex items-center gap-2 text-sm font-semibold text-slate-900"><CalendarDays className="w-4 h-4 text-blue-600" /> Monthly Timesheet Calendar</div>
           <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="px-3 py-1.5 border border-slate-300 rounded-lg text-sm bg-white" />
@@ -141,7 +141,7 @@ export function AdminTimesheetsPage() {
         </div>
       </div>
 
-      <div className="bg-white rounded-xl border border-slate-200 p-5 mb-6 shadow-xs">
+      <div className="card p-5 mb-6 shadow-xs">
         <h3 className="text-sm font-semibold text-slate-900 mb-1">CSV/XLSX Import (Advanced)</h3>
         <p className="text-xs text-slate-500 mb-3">Upload CSV/XLSX, map columns, validate duplicates/conflicts, then import.</p>
         <label className="flex flex-col items-center justify-center border-2 border-dashed border-slate-300 rounded-xl p-6 cursor-pointer hover:bg-slate-50 transition">
@@ -252,7 +252,7 @@ export function AdminTimesheetsPage() {
       </div>
 
       {/* Import History */}
-      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
+      <div className="card overflow-hidden shadow-xs">
         <div className="px-4 py-3 border-b border-slate-200 font-semibold text-sm text-slate-900">Import History</div>
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-left">

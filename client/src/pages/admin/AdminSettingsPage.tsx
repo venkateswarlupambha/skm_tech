@@ -109,10 +109,10 @@ export function AdminSettingsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="System Settings"
-        subtitle="Brand the portal as your company, and configure timezone, attendance & shift rules, departments, categories, permissions, and backups"
+        title="Settings"
+        subtitle="Your company branding, timezone, departments, categories and permissions."
         actions={
-          user?.roleName === 'admin' ? (
+          (user?.roleName === 'admin' || user?.roleName === 'owner') ? (
             <button type="button" onClick={triggerBackup} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold">
               <DatabaseBackup className="w-4 h-4" /> Create DB Backup
             </button>
@@ -124,7 +124,7 @@ export function AdminSettingsPage() {
       <AlertBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
 
       {/* Core Settings Form */}
-      <form onSubmit={saveSettings} className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-4">
+      <form onSubmit={saveSettings} className="card p-5 shadow-xs space-y-4">
         <h2 className="text-sm font-semibold text-slate-900">Company & Operational Configuration</h2>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
           <div>
@@ -137,7 +137,7 @@ export function AdminSettingsPage() {
               <input id="brand-color" type="color" value={String(settings.brand_color || '#2563eb')} onChange={(e) => setSettings({ ...settings, brand_color: e.target.value })} className="w-10 h-9 rounded-lg border border-slate-300 bg-white cursor-pointer" />
               <input aria-label="Brand colour hex value" value={String(settings.brand_color || '#2563eb')} onChange={(e) => setSettings({ ...settings, brand_color: e.target.value })} className="flex-1 px-3 py-2 border border-slate-300 rounded-lg text-sm" />
             </div>
-            <p className="text-[11px] text-slate-500 mt-1">Used across the portal, login page and offer letters.</p>
+            <p className="text-[11px] text-slate-500 mt-1">Used across the workspace, sign-in page and offer letters.</p>
           </div>
           <div>
             <label className="block text-xs font-medium mb-1">Company Email</label>
@@ -228,7 +228,7 @@ export function AdminSettingsPage() {
 
       {/* Departments & Document Categories */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs">
+        <div className="card p-5 shadow-xs">
           <h3 className="text-sm font-semibold text-slate-900 mb-3">Departments</h3>
           <div className="flex gap-2 mb-3">
             <input placeholder="Name" value={newDept.name} onChange={(e) => setNewDept({ ...newDept, name: e.target.value })} className="flex-1 px-3 py-1.5 border border-slate-300 rounded-lg text-xs" />
@@ -258,7 +258,7 @@ export function AdminSettingsPage() {
           </div>
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs">
+        <div className="card p-5 shadow-xs">
           <h3 className="text-sm font-semibold text-slate-900 mb-3">Document Categories</h3>
           <div className="flex gap-2 mb-3">
             <input placeholder="Category Name" value={newCat.name} onChange={(e) => setNewCat({ ...newCat, name: e.target.value })} className="flex-1 px-3 py-1.5 border border-slate-300 rounded-lg text-xs" />
@@ -291,7 +291,7 @@ export function AdminSettingsPage() {
       </div>
 
       {/* Role Permissions Matrix (Admin editable) */}
-      {user?.roleName === 'admin' && (() => {
+      {(user?.roleName === 'admin' || user?.roleName === 'owner') && (() => {
         const editableRoles = roles.filter((r) => r.name !== 'admin');
         const selectedRole = editableRoles.find((r) => r.id === selectedRoleId) || editableRoles[0];
         const q = permSearch.trim().toLowerCase();
@@ -300,7 +300,7 @@ export function AdminSettingsPage() {
         const coreActions = ['view', 'create', 'edit', 'delete', 'approve', 'export'];
 
         return (
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+          <div className="card shadow-xs overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-200 bg-slate-50/70">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>

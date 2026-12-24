@@ -25,8 +25,8 @@ export function createCommunicationRoutes(db: DB, config: AppConfig): Router {
   router.get('/notifications', requireAuth, async (req, res) => {
     const auth = req.auth!;
     const { category, unreadOnly } = req.query;
-    const conditions = ['user_id = ?'];
-    const params: (string | number)[] = [auth.userId];
+    const conditions = ['company_id = ?', 'user_id = ?'];
+    const params: (string | number)[] = [auth.companyId, auth.userId];
     if (category && typeof category === 'string' && category !== 'all') {
       conditions.push('category = ?');
       params.push(category);
@@ -38,7 +38,7 @@ export function createCommunicationRoutes(db: DB, config: AppConfig): Router {
         .prepare(`SELECT * FROM notifications WHERE ${conditions.join(' AND ')} ORDER BY created_at DESC LIMIT 150`)
       .all(...params);
     const unreadCount = (
-      await db.prepare(`SELECT COUNT(*) AS c FROM notifications WHERE user_id = ? AND is_read = FALSE`).get(auth.userId) as {
+      await db.prepare(`SELECT COUNT(*) AS c FROM notifications WHERE company_id = ? AND user_id = ? AND is_read = FALSE`).get(auth.companyId, auth.userId) as {
         c: number;
       }
     ).c;
@@ -47,18 +47,20 @@ export function createCommunicationRoutes(db: DB, config: AppConfig): Router {
 
   router.post('/notifications/:id/read', requireAuth, async (req, res) => {
     const id = Number(req.params.id);
-    await db.prepare(`UPDATE notifications SET is_read = TRUE, read_at = ? WHERE id = ? AND user_id = ?`).run(
+    await db.prepare(`UPDATE notifications SET is_read = TRUE, read_at = ? WHERE id = ? AND user_id = ? AND company_id = ?`).run(
       nowIso(),
       id,
-      req.auth!.userId
+      req.auth!.userId,
+      req.auth!.companyId
     );
     res.json({ ok: true });
   });
 
   router.post('/notifications/read-all', requireAuth, async (req, res) => {
-    await db.prepare(`UPDATE notifications SET is_read = TRUE, read_at = ? WHERE user_id = ? AND is_read = FALSE`).run(
+    await db.prepare(`UPDATE notifications SET is_read = TRUE, read_at = ? WHERE user_id = ? AND company_id = ? AND is_read = FALSE`).run(
       nowIso(),
-      req.auth!.userId
+      req.auth!.userId,
+      req.auth!.companyId
     );
     res.json({ ok: true });
   });
@@ -69,8 +71,8 @@ export function createCommunicationRoutes(db: DB, config: AppConfig): Router {
     const isAdmin = isAdminRole(auth.roleName) || auth.roleName === 'manager';
     const { status, category, search } = req.query;
 
-    const conditions = ['1=1'];
-    const params: (string | number)[] = [];
+    const conditions = ['st.company_id = ?'];
+    const params: (string | number)[] = [auth.companyId];
 
     if (!isAdmin) {
       conditions.push('st.employee_id = ?');
@@ -94,8 +96,8 @@ export function createCommunicationRoutes(db: DB, config: AppConfig): Router {
         .prepare(
         `SELECT st.*, e.full_name AS employee_name, e.employee_code, d.name AS department_name
          FROM support_tickets st
-         JOIN employees e ON e.id = st.employee_id
-         LEFT JOIN departments d ON d.id = e.department_id
+         JOIN employees e ON e.id = st.employee_id AND e.company_id = st.company_id
+         LEFT JOIN departments d ON d.id = e.department_id AND d.company_id = st.company_id
          WHERE ${conditions.join(' AND ')}
          ORDER BY st.updated_at DESC`
       )
@@ -113,10 +115,10 @@ export function createCommunicationRoutes(db: DB, config: AppConfig): Router {
         .prepare(
         `SELECT st.*, e.full_name AS employee_name, e.employee_code, e.user_id AS employee_user_id
          FROM support_tickets st
-         JOIN employees e ON e.id = st.employee_id
-         WHERE st.id = ?`
+         JOIN employees e ON e.id = st.employee_id AND e.company_id = st.company_id
+         WHERE st.id = ? AND st.company_id = ?`
       )
-      .get(ticketId) as (Record<string, unknown> & { employee_id: number }) | undefined;
+      .get(ticketId, auth.companyId) as (Record<string, unknown> & { employee_id: number }) | undefined;
 
     if (!ticket) {
       res.status(404).json({ error: 'Support ticket not found' });
@@ -135,10 +137,10 @@ export function createCommunicationRoutes(db: DB, config: AppConfig): Router {
          JOIN users u ON u.id = sm.sender_user_id
          JOIN roles r ON r.id = u.role_id
          LEFT JOIN employees e ON e.user_id = u.id
-         WHERE sm.ticket_id = ? ${isAdmin ? '' : 'AND sm.is_internal_note = FALSE'}
+         WHERE sm.ticket_id = ? AND sm.company_id = ? ${isAdmin ? '' : 'AND sm.is_internal_note = FALSE'}
          ORDER BY sm.created_at ASC`
       )
-      .all(ticketId);
+      .all(ticketId, auth.companyId);
 
     res.json({ ticket, messages });
   });
@@ -167,23 +169,23 @@ export function createCommunicationRoutes(db: DB, config: AppConfig): Router {
       const ticketId = await withTransaction(db, async () => {
         const r = await db
         .prepare(
-            `INSERT INTO support_tickets (ticket_number, employee_id, category, subject, priority, status, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, 'open', ?, ?)`
+            `INSERT INTO support_tickets (company_id, ticket_number, employee_id, category, subject, priority, status, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?)`
           )
-          .run(ticketNumber, auth.employeeId, data.category, data.subject, data.priority, now, now);
+          .run(auth.companyId, ticketNumber, auth.employeeId, data.category, data.subject, data.priority, now, now);
         const tid = Number(r.lastInsertRowid);
 
         await db.prepare(
-          `INSERT INTO support_messages (ticket_id, sender_user_id, message, is_internal_note, attachment_path, attachment_name, created_at)
-           VALUES (?, ?, ?, FALSE, ?, ?, ?)`
-        ).run(tid, auth.userId, data.message, attPath, attName, now);
+          `INSERT INTO support_messages (company_id, ticket_id, sender_user_id, message, is_internal_note, attachment_path, attachment_name, created_at)
+           VALUES (?, ?, ?, ?, FALSE, ?, ?, ?)`
+        ).run(auth.companyId, tid, auth.userId, data.message, attPath, attName, now);
 
         await notifyAdmins(db, {
           category: 'support',
           title: `New Support Ticket ${ticketNumber}`,
           message: `${auth.fullName}: ${data.subject}`,
           linkUrl: '/admin/support',
-        });
+        }, auth.companyId);
 
         await recordAudit(db, {
           actorUserId: auth.userId,
@@ -212,10 +214,10 @@ export function createCommunicationRoutes(db: DB, config: AppConfig): Router {
         .prepare(
           `SELECT st.*, e.user_id AS employee_user_id
            FROM support_tickets st
-           JOIN employees e ON e.id = st.employee_id
-           WHERE st.id = ?`
+           JOIN employees e ON e.id = st.employee_id AND e.company_id = st.company_id
+           WHERE st.id = ? AND st.company_id = ?`
         )
-        .get(ticketId) as
+        .get(ticketId, auth.companyId) as
         | { id: number; ticket_number: string; employee_id: number; employee_user_id: number | null; status: string }
         | undefined;
 
@@ -242,19 +244,20 @@ export function createCommunicationRoutes(db: DB, config: AppConfig): Router {
 
       await withTransaction(db, async () => {
         await db.prepare(
-          `INSERT INTO support_messages (ticket_id, sender_user_id, message, is_internal_note, attachment_path, attachment_name, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`
-        ).run(ticketId, auth.userId, data.message, isInternal ? 1 : 0, attPath, attName, now);
+          `INSERT INTO support_messages (company_id, ticket_id, sender_user_id, message, is_internal_note, attachment_path, attachment_name, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        ).run(auth.companyId, ticketId, auth.userId, data.message, isInternal ? 1 : 0, attPath, attName, now);
 
         const nextStatus = isInternal
           ? ticket.status
           : isAdmin
             ? 'waiting_for_employee'
             : 'waiting_for_admin';
-        await db.prepare(`UPDATE support_tickets SET status = ?, updated_at = ? WHERE id = ?`).run(
+        await db.prepare(`UPDATE support_tickets SET status = ?, updated_at = ? WHERE id = ? AND company_id = ?`).run(
           nextStatus,
           now,
-          ticketId
+          ticketId,
+          auth.companyId
         );
 
         if (!isInternal) {
@@ -272,7 +275,7 @@ export function createCommunicationRoutes(db: DB, config: AppConfig): Router {
               title: `Employee Reply (${ticket.ticket_number})`,
               message: `${auth.fullName} replied to ticket ${ticket.ticket_number}.`,
               linkUrl: '/admin/support',
-            });
+            }, auth.companyId);
           }
         }
       });
@@ -294,9 +297,9 @@ export function createCommunicationRoutes(db: DB, config: AppConfig): Router {
       const ticket = await db
         .prepare(
           `SELECT st.ticket_number, e.user_id AS employee_user_id
-           FROM support_tickets st JOIN employees e ON e.id = st.employee_id WHERE st.id = ?`
+           FROM support_tickets st JOIN employees e ON e.id = st.employee_id AND e.company_id = st.company_id WHERE st.id = ? AND st.company_id = ?`
         )
-        .get(ticketId) as { ticket_number: string; employee_user_id: number | null } | undefined;
+        .get(ticketId, req.auth!.companyId) as { ticket_number: string; employee_user_id: number | null } | undefined;
       if (!ticket) {
         res.status(404).json({ error: 'Ticket not found' });
         return;
@@ -304,8 +307,8 @@ export function createCommunicationRoutes(db: DB, config: AppConfig): Router {
 
       const now = nowIso();
       await db.prepare(
-        `UPDATE support_tickets SET status = ?, updated_at = ?, resolved_at = ? WHERE id = ?`
-      ).run(status, now, status === 'resolved' || status === 'closed' ? now : null, ticketId);
+        `UPDATE support_tickets SET status = ?, updated_at = ?, resolved_at = ? WHERE id = ? AND company_id = ?`
+      ).run(status, now, status === 'resolved' || status === 'closed' ? now : null, ticketId, req.auth!.companyId);
 
       if (ticket.employee_user_id) {
         await notifyUser(db, {
@@ -338,10 +341,10 @@ export function createCommunicationRoutes(db: DB, config: AppConfig): Router {
         .prepare(
         `SELECT sm.attachment_path, sm.attachment_name, sm.is_internal_note, st.employee_id
          FROM support_messages sm
-         JOIN support_tickets st ON st.id = sm.ticket_id
-         WHERE sm.id = ?`
+         JOIN support_tickets st ON st.id = sm.ticket_id AND st.company_id = sm.company_id
+         WHERE sm.id = ? AND sm.company_id = ?`
       )
-      .get(msgId) as
+      .get(msgId, auth.companyId) as
       | { attachment_path: string | null; attachment_name: string | null; is_internal_note: number; employee_id: number }
       | undefined;
     if (!msg?.attachment_path) {
@@ -365,11 +368,12 @@ export function createCommunicationRoutes(db: DB, config: AppConfig): Router {
         .prepare(
           `SELECT a.*, COALESCE(e.full_name, u.username, 'Admin') AS author_name
            FROM announcements a
-           LEFT JOIN users u ON u.id = a.created_by_user_id
-           LEFT JOIN employees e ON e.user_id = u.id
+           LEFT JOIN users u ON u.id = a.created_by_user_id AND u.company_id = a.company_id
+           LEFT JOIN employees e ON e.user_id = u.id AND e.company_id = a.company_id
+           WHERE a.company_id = ?
            ORDER BY a.created_at DESC`
         )
-        .all();
+        .all(auth.companyId);
       res.json({ announcements });
       return;
     }
@@ -380,8 +384,8 @@ export function createCommunicationRoutes(db: DB, config: AppConfig): Router {
         `SELECT a.*,
                 CASE WHEN ar.user_id IS NOT NULL THEN 1 ELSE 0 END AS is_read
          FROM announcements a
-         LEFT JOIN announcement_reads ar ON ar.announcement_id = a.id AND ar.user_id = ?
-         WHERE (a.status = 'published' OR (a.status = 'scheduled' AND a.publish_at <= ?))
+         LEFT JOIN announcement_reads ar ON ar.announcement_id = a.id AND ar.user_id = ? AND ar.company_id = a.company_id
+         WHERE a.company_id = ? AND (a.status = 'published' OR (a.status = 'scheduled' AND a.publish_at <= ?))
            AND (
              a.target_scope = 'all'
              OR (a.target_scope = 'employees' AND a.target_ids_json LIKE ?)
@@ -389,7 +393,7 @@ export function createCommunicationRoutes(db: DB, config: AppConfig): Router {
            )
          ORDER BY a.created_at DESC`
       )
-      .all(auth.userId, now, `%${auth.employeeId ?? -999}%`, `%${auth.departmentId ?? -999}%`);
+      .all(auth.userId, auth.companyId, now, `%${auth.employeeId ?? -999}%`, `%${auth.departmentId ?? -999}%`);
 
     res.json({ announcements });
   });
@@ -410,10 +414,11 @@ export function createCommunicationRoutes(db: DB, config: AppConfig): Router {
       const now = nowIso();
       const r = await db
         .prepare(
-          `INSERT INTO announcements (title, content, target_scope, target_ids_json, status, publish_at, created_by_user_id, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          `INSERT INTO announcements (company_id, title, content, target_scope, target_ids_json, status, publish_at, created_by_user_id, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
+          req.auth!.companyId,
           data.title,
           data.content,
           data.targetScope,
@@ -428,23 +433,24 @@ export function createCommunicationRoutes(db: DB, config: AppConfig): Router {
       if (data.status === 'published') {
         let userIds: number[] = [];
         if (data.targetScope === 'all') {
-          userIds = (await db.prepare(`SELECT id FROM users WHERE status = 'active'`).all() as { id: number }[]).map(
+          userIds = (await db.prepare(`SELECT id FROM users WHERE status = 'active' AND company_id = ?`).all(req.auth!.companyId) as { id: number }[]).map(
             (u) => u.id
           );
         } else if (data.targetScope === 'employees' && data.targetIds.length > 0) {
           userIds = (
-            await db.prepare(`SELECT user_id FROM employees WHERE id IN (${data.targetIds.join(',')}) AND user_id IS NOT NULL`)
-              .all() as { user_id: number }[]
+            await db.prepare(`SELECT user_id FROM employees WHERE company_id = ? AND id IN (${data.targetIds.join(',')}) AND user_id IS NOT NULL`)
+              .all(req.auth!.companyId) as { user_id: number }[]
           ).map((e) => e.user_id);
         } else if (data.targetScope === 'departments' && data.targetIds.length > 0) {
           userIds = (
             await db.prepare(
-                `SELECT user_id FROM employees WHERE department_id IN (${data.targetIds.join(',')}) AND user_id IS NOT NULL`
+                `SELECT user_id FROM employees WHERE company_id = ? AND department_id IN (${data.targetIds.join(',')}) AND user_id IS NOT NULL`
               )
-              .all() as { user_id: number }[]
+              .all(req.auth!.companyId) as { user_id: number }[]
           ).map((e) => e.user_id);
         }
         await notifyUsers(db, userIds, {
+          companyId: req.auth!.companyId,
           category: 'announcement',
           title: `Announcement: ${data.title}`,
           message: data.content.slice(0, 140),
@@ -481,8 +487,8 @@ export function createCommunicationRoutes(db: DB, config: AppConfig): Router {
       await db.prepare(
         `UPDATE announcements
          SET title = COALESCE(?, title), content = COALESCE(?, content), status = COALESCE(?, status), publish_at = COALESCE(?, publish_at), updated_at = ?
-         WHERE id = ?`
-      ).run(data.title ?? null, data.content ?? null, data.status ?? null, data.publishAt ?? null, nowIso(), id);
+         WHERE id = ? AND company_id = ?`
+      ).run(data.title ?? null, data.content ?? null, data.status ?? null, data.publishAt ?? null, nowIso(), id, req.auth!.companyId);
       res.json({ ok: true });
     } catch (err) {
       next(err);
@@ -490,13 +496,16 @@ export function createCommunicationRoutes(db: DB, config: AppConfig): Router {
   });
 
   router.delete('/announcements/:id', requireAuth, requireStrictAdmin, async (req, res) => {
-    await db.prepare(`DELETE FROM announcements WHERE id = ?`).run(Number(req.params.id));
+    await db.prepare(`DELETE FROM announcements WHERE id = ? AND company_id = ?`).run(Number(req.params.id), req.auth!.companyId);
     res.json({ ok: true });
   });
 
   router.post('/announcements/:id/read', requireAuth, async (req, res) => {
     const id = Number(req.params.id);
-    await db.prepare(`INSERT INTO announcement_reads (announcement_id, user_id, read_at) VALUES (?, ?, ?) ON CONFLICT (announcement_id, user_id) DO NOTHING`).run(
+    const ann = await db.prepare(`SELECT id FROM announcements WHERE id = ? AND company_id = ?`).get(id, req.auth!.companyId);
+    if (!ann) { res.status(404).json({ error: 'Announcement not found' }); return; }
+    await db.prepare(`INSERT INTO announcement_reads (company_id, announcement_id, user_id, read_at) VALUES (?, ?, ?, ?) ON CONFLICT (announcement_id, user_id) DO NOTHING`).run(
+      req.auth!.companyId,
       id,
       req.auth!.userId,
       nowIso()

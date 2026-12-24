@@ -16,6 +16,7 @@ import {
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { apiFetch, formatDateTime, formatUkDate } from '../../api/client';
 import { LoadingSpinner, PageHeader, StatCard, StatusBadge, AlertBanner } from '../../components/UI';
+import { useAuth } from '../../context/AuthContext';
 
 interface DashboardData {
   serverTime: string;
@@ -59,6 +60,8 @@ export function AdminDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const firstName = (user?.fullName || '').split(' ')[0];
 
   const load = async () => {
     setLoading(true);
@@ -77,7 +80,7 @@ export function AdminDashboardPage() {
     load();
   }, []);
 
-  if (loading && !data) return <LoadingSpinner label="Loading operational dashboard..." />;
+  if (loading && !data) return <LoadingSpinner label="Loading your dashboard…" />;
   if (error && !data) return <AlertBanner type="error" message={error} />;
   if (!data) return null;
 
@@ -103,35 +106,35 @@ export function AdminDashboardPage() {
       title: 'People',
       description: 'Employee setup',
       items: [
-        { label: 'Add Employee', hint: 'Create a new employee profile', icon: UserPlus, to: '/admin/employees?action=add' },
-        { label: 'Hire Employee', hint: 'Start hiring workflow', icon: UserPlus, to: '/admin/hiring' },
+        { label: 'Add Employee', hint: 'Create a new employee profile', icon: UserPlus, to: '/people?action=add' },
+        { label: 'Hire Employee', hint: 'Start hiring workflow', icon: UserPlus, to: '/hiring' },
       ],
     },
     {
       title: 'Schedule & Time',
       description: 'Rota and timesheets',
       items: [
-        { label: 'Create Shift', hint: 'Add or manage shifts', icon: CalendarPlus, to: '/admin/calendar' },
-        { label: 'Import Timesheet', hint: 'Upload timesheet data', icon: FileSpreadsheet, to: '/admin/timesheets' },
+        { label: 'Create Shift', hint: 'Add or manage shifts', icon: CalendarPlus, to: '/calendar' },
+        { label: 'Import Timesheet', hint: 'Upload timesheet data', icon: FileSpreadsheet, to: '/timesheets' },
       ],
     },
     {
       title: 'Approvals',
       description: 'Review pending items',
       items: [
-        { label: 'Approvals Centre', hint: 'Leave, documents, rota & more', icon: CheckCircle, to: '/admin/approvals' },
-        { label: 'Review Documents', hint: 'Verify employee documents', icon: ShieldCheck, to: '/admin/verification' },
+        { label: 'Approvals', hint: 'Leave, documents, rota & more', icon: CheckCircle, to: '/approvals' },
+        { label: 'Review Documents', hint: 'Verify employee documents', icon: ShieldCheck, to: '/verification' },
       ],
     },
     {
       title: 'Files & Reports',
       description: 'Documents, pay, and insights',
       items: [
-        { label: 'Upload Document', hint: 'Store an employee document', icon: Upload, to: '/admin/documents' },
-        { label: 'Upload Payslip', hint: 'Publish a payslip', icon: Receipt, to: '/admin/payslips' },
-        { label: 'Assign Task', hint: 'Create or assign work', icon: ClipboardPlus, to: '/admin/tasks' },
-        { label: 'Generate Report', hint: 'View and export reports', icon: BarChart3, to: '/admin/reports' },
-        { label: 'Login Activity', hint: 'Check sign-in history', icon: KeyRound, to: '/admin/login-activity' },
+        { label: 'Upload Document', hint: 'Store an employee document', icon: Upload, to: '/documents' },
+        { label: 'Upload Payslip', hint: 'Publish a payslip', icon: Receipt, to: '/payslips' },
+        { label: 'Assign Task', hint: 'Create or assign work', icon: ClipboardPlus, to: '/tasks' },
+        { label: 'Generate Report', hint: 'View and export reports', icon: BarChart3, to: '/reports' },
+        { label: 'Login Activity', hint: 'Check sign-in history', icon: KeyRound, to: '/login-activity' },
       ],
     },
   ];
@@ -139,8 +142,8 @@ export function AdminDashboardPage() {
   return (
     <div>
       <PageHeader
-        title="Dashboard"
-        subtitle={`Today: ${formatUkDate(today)} • Timezone: ${timezone}`}
+        title={firstName ? `Good day, ${firstName}` : 'Dashboard'}
+        subtitle={`${formatUkDate(today)} · ${timezone} · Here's what's happening across your company today.`}
         actions={
           <button
             type="button"
@@ -153,18 +156,45 @@ export function AdminDashboardPage() {
         }
       />
 
+      {metrics.totalEmployees <= 1 && (
+        <section className="card p-5 sm:p-6 mb-6 border-brand bg-brand-soft/40" aria-label="Getting started">
+          <h2 className="font-bold text-[17px] text-slate-900">Welcome — let's set up your company</h2>
+          <p className="text-sm text-slate-600 mt-1">Three quick steps and your team can start using the workspace.</p>
+          <ol className="mt-4 grid sm:grid-cols-3 gap-3 text-sm">
+            <li>
+              <button type="button" onClick={() => navigate('/people?action=add')} className="w-full text-left card p-4 hover:shadow-md transition cursor-pointer">
+                <span className="font-bold text-brand">1. Add your team</span>
+                <span className="block text-slate-600 mt-1">Add employees one by one, or import past years from a spreadsheet.</span>
+              </button>
+            </li>
+            <li>
+              <button type="button" onClick={() => navigate('/settings')} className="w-full text-left card p-4 hover:shadow-md transition cursor-pointer">
+                <span className="font-bold text-brand">2. Make it yours</span>
+                <span className="block text-slate-600 mt-1">Add your logo and brand colour in Settings.</span>
+              </button>
+            </li>
+            <li>
+              <button type="button" onClick={() => navigate('/people')} className="w-full text-left card p-4 hover:shadow-md transition cursor-pointer">
+                <span className="font-bold text-brand">3. Invite everyone</span>
+                <span className="block text-slate-600 mt-1">Open an employee record and email their secure invite link.</span>
+              </button>
+            </li>
+          </ol>
+        </section>
+      )}
+
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-6">
-        <div className="bg-white rounded-xl border border-slate-200 p-4">
+        <div className="card p-4">
           <div className="text-xs text-slate-500">Needs Attention</div>
           <div className="text-2xl font-bold text-slate-900 mt-1">{metrics.pendingLeaveRequests + metrics.pendingDocVerification + metrics.pendingSupportMessages + metrics.overdueTasks}</div>
           <div className="text-xs text-slate-500 mt-1">Leave, docs, support, overdue tasks</div>
         </div>
-        <div className="bg-white rounded-xl border border-slate-200 p-4">
+        <div className="card p-4">
           <div className="text-xs text-slate-500">Attendance Today</div>
           <div className="text-2xl font-bold text-slate-900 mt-1">{metrics.clockedIn} in / {metrics.absentToday} absent</div>
           <div className="text-xs text-slate-500 mt-1">Scheduled: {metrics.scheduledToday} • On leave: {metrics.onLeave}</div>
         </div>
-        <div className="bg-white rounded-xl border border-slate-200 p-4">
+        <div className="card p-4">
           <div className="text-xs text-slate-500">Workforce</div>
           <div className="text-2xl font-bold text-slate-900 mt-1">{metrics.activeEmployees} active</div>
           <div className="text-xs text-slate-500 mt-1">Total: {metrics.totalEmployees} • New hires (30d): {metrics.newHires}</div>
@@ -172,10 +202,10 @@ export function AdminDashboardPage() {
       </div>
 
       {/* Quick Actions */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 mb-6 shadow-xs">
+      <div className="card p-4 mb-6 shadow-xs">
         <div className="mb-4">
-          <h2 className="text-sm font-semibold text-slate-900">Quick Actions</h2>
-          <p className="text-xs text-slate-500">Pick a task below. Buttons are grouped so it’s easy to find.</p>
+          <h2 className="text-[15px] font-bold text-slate-900">Quick actions</h2>
+          <p className="text-xs text-slate-500">The things you do most, one click away.</p>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
           {quickActionGroups.map((group) => (
@@ -210,7 +240,7 @@ export function AdminDashboardPage() {
 
       {/* Visual Analytics */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-6">
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
+        <div className="card p-4 shadow-xs">
           <h3 className="text-sm font-semibold text-slate-900 mb-1">Who’s In Today</h3>
           <p className="text-xs text-slate-500 mb-3">Simple view of attendance status for today</p>
           <div className="h-64">
@@ -227,7 +257,7 @@ export function AdminDashboardPage() {
             )}
           </div>
         </div>
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
+        <div className="card p-4 shadow-xs">
           <h3 className="text-sm font-semibold text-slate-900 mb-1">What Needs Attention</h3>
           <p className="text-xs text-slate-500 mb-3">Higher bars mean more items to review</p>
           <div className="h-64">
@@ -246,31 +276,31 @@ export function AdminDashboardPage() {
         </div>
       </div>
 
-      <div className="mb-6 bg-white rounded-xl border border-slate-200 shadow-xs p-4">
+      <div className="mb-6 card shadow-xs p-4">
         <div className="flex items-center justify-between gap-2 mb-3">
           <div>
             <h2 className="text-sm font-semibold text-slate-900">Detailed Metrics</h2>
             <p className="text-xs text-slate-500">All key numbers, grouped by area</p>
           </div>
-          <button type="button" onClick={() => navigate('/admin/reports')} className="text-xs text-blue-600 font-medium hover:underline">Open Reports</button>
+          <button type="button" onClick={() => navigate('/reports')} className="text-xs text-blue-600 font-medium hover:underline">Open Reports</button>
         </div>
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           {[
             {
               title: 'People',
               items: [
-                { label: 'Total Employees', value: metrics.totalEmployees, tone: metrics.totalEmployees > 0 ? 'text-slate-900' : 'text-slate-500', to: '/admin/employees' },
-                { label: 'Active', value: metrics.activeEmployees, tone: 'text-emerald-700', to: '/admin/employees' },
+                { label: 'Total Employees', value: metrics.totalEmployees, tone: metrics.totalEmployees > 0 ? 'text-slate-900' : 'text-slate-500', to: '/people' },
+                { label: 'Active', value: metrics.activeEmployees, tone: 'text-emerald-700', to: '/people' },
                 { label: 'Inactive / Archived', value: metrics.inactiveEmployees, tone: 'text-slate-600' },
-                { label: 'New Hires (30d)', value: metrics.newHires, tone: 'text-blue-700', to: '/admin/hiring' },
+                { label: 'New Hires (30d)', value: metrics.newHires, tone: 'text-blue-700', to: '/hiring' },
               ],
             },
             {
               title: 'Attendance',
               items: [
-                { label: 'Scheduled Today', value: metrics.scheduledToday, tone: 'text-indigo-700', to: '/admin/calendar' },
-                { label: 'Clocked In Now', value: metrics.clockedIn, tone: 'text-emerald-700', to: '/admin/attendance' },
-                { label: 'Clocked Out Today', value: metrics.clockedOut, tone: 'text-slate-700', to: '/admin/attendance' },
+                { label: 'Scheduled Today', value: metrics.scheduledToday, tone: 'text-indigo-700', to: '/calendar' },
+                { label: 'Clocked In Now', value: metrics.clockedIn, tone: 'text-emerald-700', to: '/attendance' },
+                { label: 'Clocked Out Today', value: metrics.clockedOut, tone: 'text-slate-700', to: '/attendance' },
                 { label: 'Absent', value: metrics.absentToday, tone: metrics.absentToday > 0 ? 'text-rose-700' : 'text-slate-600' },
                 { label: 'Late Arrivals', value: metrics.lateArrivals, tone: metrics.lateArrivals > 0 ? 'text-amber-700' : 'text-slate-600' },
                 { label: 'Missing Clock-Outs', value: metrics.missingClockOuts, tone: metrics.missingClockOuts > 0 ? 'text-rose-700' : 'text-slate-600' },
@@ -279,11 +309,11 @@ export function AdminDashboardPage() {
             {
               title: 'Approvals & Risk',
               items: [
-                { label: 'Pending Leave', value: metrics.pendingLeaveRequests, tone: metrics.pendingLeaveRequests > 0 ? 'text-amber-700' : 'text-slate-600', to: '/admin/leave' },
-                { label: 'Pending Verification', value: metrics.pendingDocVerification, tone: metrics.pendingDocVerification > 0 ? 'text-amber-700' : 'text-slate-600', to: '/admin/verification' },
-                { label: 'Open Support', value: metrics.pendingSupportMessages, tone: metrics.pendingSupportMessages > 0 ? 'text-blue-700' : 'text-slate-600', to: '/admin/support' },
-                { label: 'Overdue Tasks', value: metrics.overdueTasks, tone: metrics.overdueTasks > 0 ? 'text-rose-700' : 'text-slate-600', to: '/admin/tasks' },
-                { label: 'Failed Logins (24h)', value: metrics.failedLoginAttempts24h, tone: metrics.failedLoginAttempts24h > 0 ? 'text-rose-700' : 'text-slate-600', to: '/admin/login-activity' },
+                { label: 'Pending Leave', value: metrics.pendingLeaveRequests, tone: metrics.pendingLeaveRequests > 0 ? 'text-amber-700' : 'text-slate-600', to: '/leave' },
+                { label: 'Pending Verification', value: metrics.pendingDocVerification, tone: metrics.pendingDocVerification > 0 ? 'text-amber-700' : 'text-slate-600', to: '/verification' },
+                { label: 'Open Support', value: metrics.pendingSupportMessages, tone: metrics.pendingSupportMessages > 0 ? 'text-blue-700' : 'text-slate-600', to: '/support' },
+                { label: 'Overdue Tasks', value: metrics.overdueTasks, tone: metrics.overdueTasks > 0 ? 'text-rose-700' : 'text-slate-600', to: '/tasks' },
+                { label: 'Failed Logins (24h)', value: metrics.failedLoginAttempts24h, tone: metrics.failedLoginAttempts24h > 0 ? 'text-rose-700' : 'text-slate-600', to: '/login-activity' },
               ],
             },
           ].map((group) => (
@@ -313,10 +343,10 @@ export function AdminDashboardPage() {
       {/* Operational Feeds */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Upcoming Shifts */}
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
+        <div className="card p-4 shadow-xs">
           <div className="flex items-center justify-between mb-3">
             <h3 className="text-sm font-semibold text-slate-900">Upcoming Shifts (7 Days)</h3>
-            <button type="button" onClick={() => navigate('/admin/calendar')} className="text-xs text-blue-600 font-medium hover:underline">
+            <button type="button" onClick={() => navigate('/calendar')} className="text-xs text-blue-600 font-medium hover:underline">
               Open Calendar
             </button>
           </div>
@@ -341,10 +371,10 @@ export function AdminDashboardPage() {
         </div>
 
         {/* Recent Login Activity */}
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
+        <div className="card p-4 shadow-xs">
           <div className="flex items-center justify-between mb-3">
             <h3 className="text-sm font-semibold text-slate-900">Recent Login Activity</h3>
-            <button type="button" onClick={() => navigate('/admin/login-activity')} className="text-xs text-blue-600 font-medium hover:underline">
+            <button type="button" onClick={() => navigate('/login-activity')} className="text-xs text-blue-600 font-medium hover:underline">
               View All
             </button>
           </div>
@@ -371,10 +401,10 @@ export function AdminDashboardPage() {
         </div>
 
         {/* Recent Documents & Payslips */}
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
+        <div className="card p-4 shadow-xs">
           <div className="flex items-center justify-between mb-3">
             <h3 className="text-sm font-semibold text-slate-900">Recent Documents & Payslips</h3>
-            <button type="button" onClick={() => navigate('/admin/documents')} className="text-xs text-blue-600 font-medium hover:underline">
+            <button type="button" onClick={() => navigate('/documents')} className="text-xs text-blue-600 font-medium hover:underline">
               Manage Files
             </button>
           </div>
@@ -409,10 +439,10 @@ export function AdminDashboardPage() {
         </div>
 
         {/* Recent Employee, Attendance & Administrative Activity */}
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
+        <div className="card p-4 shadow-xs">
           <div className="flex items-center justify-between mb-3">
             <h3 className="text-sm font-semibold text-slate-900">Recent Administrative & Account Activity</h3>
-            <button type="button" onClick={() => navigate('/admin/audit-logs')} className="text-xs text-blue-600 font-medium hover:underline">
+            <button type="button" onClick={() => navigate('/audit-logs')} className="text-xs text-blue-600 font-medium hover:underline">
               Audit Logs
             </button>
           </div>

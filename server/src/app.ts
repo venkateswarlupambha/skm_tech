@@ -25,6 +25,8 @@ import { createAdminRoutes } from './routes/adminRoutes.js';
 import { createSearchRoutes } from './routes/searchRoutes.js';
 import { createHiringRoutes } from './routes/hiringRoutes.js';
 import { createImportRoutes } from './routes/importRoutes.js';
+import { createCompanyRoutes } from './routes/companyRoutes.js';
+import { createBillingRoutes } from './routes/billingRoutes.js';
 
 export function createApp(db: DB, config: AppConfig) {
   const app = express();
@@ -43,6 +45,10 @@ export function createApp(db: DB, config: AppConfig) {
     })
   );
   app.use(cookieParser());
+  // Stripe webhook needs the raw body for signature verification; mount its
+  // raw parser (and route) before the JSON parser / CSRF / session auth.
+  app.use('/api/billing/webhook', express.raw({ type: 'application/json', limit: '5mb' }));
+  app.use('/api/billing', createBillingRoutes(db, config));
   app.use(express.json({ limit: '5mb' }));
   app.use(express.urlencoded({ extended: true }));
   app.use(csrfOriginCheck(config.appOrigin));
@@ -69,6 +75,7 @@ export function createApp(db: DB, config: AppConfig) {
   app.use('/api/search', createSearchRoutes(db));
   app.use('/api/hiring', createHiringRoutes(db, config));
   app.use('/api/imports', createImportRoutes(db));
+  app.use('/api/company', createCompanyRoutes(db, config));
 
   // Serve built frontend in production
   const clientDistDir = path.resolve(process.cwd(), 'dist/client');

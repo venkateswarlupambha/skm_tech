@@ -122,7 +122,7 @@ export function EmployeeAttendancePage() {
       <div className="mb-4"><input value={search} onChange={(e)=>setSearch(e.target.value)} placeholder="Search..." className="px-3 py-2 border border-slate-300 rounded-lg text-sm w-full sm:w-72" /></div>
       <AlertBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
 
-      <div className="bg-white rounded-xl border border-slate-200 p-3 mb-4 flex gap-3">
+      <div className="card p-3 mb-4 flex gap-3">
         <select value={month} onChange={(e) => setMonth(e.target.value)} className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white">
           <option value="">All Months</option>
           {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
@@ -133,7 +133,7 @@ export function EmployeeAttendancePage() {
       </div>
 
       {data.records.length === 0 ? <EmptyState title="No attendance records for selected period" /> : (
-        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
+        <div className="card overflow-hidden shadow-xs">
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left">
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase">

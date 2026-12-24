@@ -272,7 +272,7 @@ export function AdminEmployeeDetailPage() {
     <div>
       <button
         type="button"
-        onClick={() => navigate('/admin/employees')}
+        onClick={() => navigate('/people')}
         className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 mb-3"
       >
         <ArrowLeft className="w-3.5 h-3.5" /> Back to Employees
@@ -299,7 +299,7 @@ export function AdminEmployeeDetailPage() {
                 <KeyRound className="w-3.5 h-3.5" /> Reset Password
               </button>
             )}
-            {user?.roleName === 'admin' && employee.user_id && (
+            {(user?.roleName === 'admin' || user?.roleName === 'owner') && employee.user_id && (
               <>
                 <button type="button" onClick={handleSendInvite} disabled={inviteBusy} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg btn-brand text-xs font-semibold disabled:opacity-60">
                   <Mail className="w-3.5 h-3.5" /> {inviteBusy ? 'Sending…' : 'Email Invite Link'}
@@ -309,7 +309,7 @@ export function AdminEmployeeDetailPage() {
                 </button>
               </>
             )}
-            {user?.roleName === 'admin' && (
+            {(user?.roleName === 'admin' || user?.roleName === 'owner') && (
               <button type="button" onClick={() => setOfferModal(true)} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-300 text-xs font-medium hover:bg-slate-50">
                 <FileText className="w-3.5 h-3.5" /> Offer Letter
               </button>
@@ -367,7 +367,7 @@ export function AdminEmployeeDetailPage() {
       </div>
 
       {/* Tab Content */}
-      <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs">
+      <div className="card p-5 shadow-xs">
         {tab === 'Overview' && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-sm">
             <div className="space-y-2.5">
@@ -568,7 +568,7 @@ export function AdminEmployeeDetailPage() {
         {(tab === 'Documents' || tab === 'Verification') && (
           <div className="space-y-4 text-xs">
             <div className="flex flex-wrap gap-2">
-              <a href={`/admin/documents`} className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-medium hover:bg-slate-50 cursor-pointer">Open Document Vault</a>
+              <a href={`/documents`} className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-medium hover:bg-slate-50 cursor-pointer">Open Document Vault</a>
             </div>
             <div className="divide-y divide-slate-100">
               {data.documents.length === 0 ? <p className="text-slate-500">No documents.</p> : data.documents.map((d) => (
@@ -589,7 +589,7 @@ export function AdminEmployeeDetailPage() {
 
         {tab === 'Payslips' && (
           <div className="space-y-3 text-xs">
-            <div><a href="/admin/payslips" className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-medium hover:bg-slate-50 cursor-pointer">Open Payslips Admin</a></div>
+            <div><a href="/payslips" className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-medium hover:bg-slate-50 cursor-pointer">Open Payslips Admin</a></div>
             <div className="divide-y divide-slate-100">
               {data.payslips.length === 0 ? <p className="text-slate-500">No payslips.</p> : data.payslips.map((p) => (
                 <div key={String(p.id)} className="py-2.5 flex items-center justify-between gap-2">
@@ -685,7 +685,7 @@ export function AdminEmployeeDetailPage() {
                 <option value="on_hold">On Hold</option>
               </select>
             </div>
-            {user?.roleName === 'admin' && (
+            {(user?.roleName === 'admin' || user?.roleName === 'owner') && (
               <div>
                 <label className="block text-xs font-medium mb-1">Access Role</label>
                 <select value={editForm.roleName || 'employee'} onChange={(e) => setEditForm({ ...editForm, roleName: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white">

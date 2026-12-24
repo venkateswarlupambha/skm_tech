@@ -103,7 +103,7 @@ export function SetPasswordPage() {
               {info.fullName ? `Hello, ${info.fullName.split(' ')[0]}` : 'Set your password'}
             </h1>
             <p className="text-sm text-slate-500 mt-1 mb-5">
-              Choose a password for your {info.companyName} portal account. Your username is{' '}
+              Choose a password for your {info.companyName} account. Your username is{' '}
               <strong className="text-slate-700">{info.username}</strong>.
             </p>
             <AlertBanner type="error" message={error} onDismiss={() => setError(null)} />

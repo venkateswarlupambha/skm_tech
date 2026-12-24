@@ -26,8 +26,10 @@ export function createAdminRoutes(db: DB, config: AppConfig): Router {
   const uploadLogo = createUploadMiddleware(config.storageDir, 'company', 5 * 1024 * 1024);
 
   // Public branding/settings needed before/after login (no sensitive data!)
-  router.get('/public-settings', async (_req, res) => {
-    const s = await getAllSettings(db);
+  // Public branding: scoped to the caller's company when signed in, else the
+  // default company — never another tenant's branding.
+  router.get('/public-settings', async (req, res) => {
+    const s = await getAllSettings(db, req.auth?.companyId);
     res.json({
       companyName: s.company_name,
       hasLogo: Boolean(s.company_logo_path),
@@ -46,14 +48,14 @@ export function createAdminRoutes(db: DB, config: AppConfig): Router {
     });
   });
 
-  router.get('/logo', async (_req, res) => {
-    const s = await getAllSettings(db);
+  router.get('/logo', async (req, res) => {
+    const s = await getAllSettings(db, req.auth?.companyId);
     const logoPath = String(s.company_logo_path || '');
     if (!logoPath) {
       res.status(404).json({ error: 'No logo configured' });
       return;
     }
-    sendPrivateFile(_req, res, config.storageDir, logoPath, 'company-logo', 'image/png', true);
+    sendPrivateFile(req, res, config.storageDir, logoPath, 'company-logo', 'image/png', true);
   });
 
 
@@ -63,6 +65,7 @@ export function createAdminRoutes(db: DB, config: AppConfig): Router {
   // expiries in the next 90 days.
   router.get('/approvals', requireAuth, requireAdmin, async (req, res) => {
     const scope = await getManagedEmployeeScope(db, req.auth!);
+    const cid = req.auth!.companyId;
     const inScope = (col: string) => (scope ? `AND ${col} IN (${scope.length ? scope.join(',') : -1})` : '');
     const today = new Date().toISOString().slice(0, 10);
     const in90 = new Date(Date.now() + 90 * 86400000).toISOString().slice(0, 10);
@@ -75,77 +78,77 @@ export function createAdminRoutes(db: DB, config: AppConfig): Router {
                 e.id AS employee_id, e.full_name AS employee_name, e.employee_code, lt.name AS leave_type
          FROM leave_requests lr JOIN employees e ON e.id = lr.employee_id
          JOIN leave_types lt ON lt.id = lr.leave_type_id
-         WHERE lr.status = 'pending' ${inScope('lr.employee_id')} ORDER BY lr.start_date ASC LIMIT 100`
-      ).all(),
+         WHERE lr.company_id = ? AND lr.status = 'pending' ${inScope('lr.employee_id')} ORDER BY lr.start_date ASC LIMIT 100`
+      ).all(cid),
       db.prepare(
         `SELECT d.id, d.title, d.verification_status, d.expiry_date, d.created_at,
                 e.id AS employee_id, e.full_name AS employee_name, e.employee_code, dc.name AS category_name
          FROM documents d LEFT JOIN employees e ON e.id = d.owner_employee_id
          LEFT JOIN document_categories dc ON dc.id = d.category_id
-         WHERE d.verification_status IN ('submitted','pending_review','requires_info')
+         WHERE d.company_id = ? AND d.verification_status IN ('submitted','pending_review','requires_info')
          ${scope ? `AND d.owner_employee_id IN (${scope.length ? scope.join(',') : -1})` : ''}
          ORDER BY d.created_at ASC LIMIT 100`
-      ).all(),
+      ).all(cid),
       db.prepare(
         `SELECT ac.id, ac.attendance_date, ac.reason, ac.created_at,
                 e.id AS employee_id, e.full_name AS employee_name, e.employee_code
          FROM attendance_corrections ac JOIN employees e ON e.id = ac.employee_id
-         WHERE ac.status = 'pending' ${inScope('ac.employee_id')} ORDER BY ac.attendance_date ASC LIMIT 100`
-      ).all(),
+         WHERE ac.company_id = ? AND ac.status = 'pending' ${inScope('ac.employee_id')} ORDER BY ac.attendance_date ASC LIMIT 100`
+      ).all(cid),
       db.prepare(
         `SELECT ss.id, ss.reason, ss.created_at, e.id AS employee_id,
                 e.full_name AS employee_name, e.employee_code, t.full_name AS target_name
          FROM shift_swaps ss JOIN employees e ON e.id = ss.requester_employee_id
          LEFT JOIN employees t ON t.id = ss.target_employee_id
-         WHERE ss.status = 'pending' ${inScope('ss.requester_employee_id')} ORDER BY ss.created_at ASC LIMIT 100`
-      ).all(),
+         WHERE ss.company_id = ? AND ss.status = 'pending' ${inScope('ss.requester_employee_id')} ORDER BY ss.created_at ASC LIMIT 100`
+      ).all(cid),
       db.prepare(
         `SELECT st.id, st.ticket_number, st.subject, st.category, st.priority, st.status, st.created_at,
                 e.id AS employee_id, e.full_name AS employee_name, e.employee_code
          FROM support_tickets st JOIN employees e ON e.id = st.employee_id
-         WHERE st.status IN ('open','waiting_for_admin') ${inScope('st.employee_id')}
+         WHERE st.company_id = ? AND st.status IN ('open','waiting_for_admin') ${inScope('st.employee_id')}
          ORDER BY st.created_at ASC LIMIT 100`
-      ).all(),
+      ).all(cid),
       db.prepare(
         `SELECT DISTINCT t.id, t.title, t.priority, t.status, t.due_date,
                 e.id AS employee_id, e.full_name AS employee_name
          FROM tasks t LEFT JOIN task_assignments ta ON ta.task_id = t.id
          LEFT JOIN employees e ON e.id = ta.employee_id
-         WHERE t.due_date IS NOT NULL AND t.due_date < ? AND t.status NOT IN ('completed','cancelled')
+         WHERE t.company_id = ? AND t.due_date IS NOT NULL AND t.due_date < ? AND t.status NOT IN ('completed','cancelled')
          ${scope ? `AND ta.employee_id IN (${scope.length ? scope.join(',') : -1})` : ''}
          ORDER BY t.due_date ASC LIMIT 100`
-      ).all(today),
+      ).all(cid, today),
       db.prepare(
         `SELECT e.id AS employee_id, e.full_name AS employee_name, e.employee_code, e.start_date,
                 e.onboarding_status,
                 (SELECT COUNT(*) FROM employee_onboarding_items o WHERE o.employee_id = e.id AND o.is_completed = FALSE AND o.is_required = TRUE) AS pending_items
          FROM employees e
-         WHERE e.employment_status = 'active' AND e.onboarding_status != 'completed' ${inScope('e.id')}
+         WHERE e.company_id = ? AND e.employment_status = 'active' AND e.onboarding_status != 'completed' ${inScope('e.id')}
          ORDER BY e.start_date ASC LIMIT 100`
-      ).all(),
+      ).all(cid),
       db.prepare(
         `SELECT id AS employee_id, full_name AS employee_name, employee_code,
                 right_to_work_status, visa_type, visa_expiry_date, passport_expiry_date
          FROM employees
-         WHERE employment_status = 'active' ${inScope('id')}
+         WHERE company_id = ? AND employment_status = 'active' ${inScope('id')}
            AND ((visa_expiry_date IS NOT NULL AND visa_expiry_date <= ?)
              OR (passport_expiry_date IS NOT NULL AND passport_expiry_date <= ?))
          ORDER BY COALESCE(visa_expiry_date, passport_expiry_date) ASC LIMIT 100`
-      ).all(in90, in90),
+      ).all(cid, in90, in90),
       db.prepare(
         `SELECT id AS employee_id, full_name AS employee_name, employee_code, start_date, probation_end_date
          FROM employees
-         WHERE employment_status = 'active' AND probation_end_date IS NOT NULL AND probation_end_date <= ? ${inScope('id')}
+         WHERE company_id = ? AND employment_status = 'active' AND probation_end_date IS NOT NULL AND probation_end_date <= ? ${inScope('id')}
          ORDER BY probation_end_date ASC LIMIT 100`
-      ).all(in30),
+      ).all(cid, in30),
       db.prepare(
         `SELECT i.id, i.title, i.interview_type, i.scheduled_at, i.interviewers,
                 c.id AS candidate_id, c.full_name AS employee_name, c.job_title, c.department_id
          FROM candidate_interviews i JOIN candidates c ON c.id = i.candidate_id
-         WHERE i.status = 'scheduled' AND i.scheduled_at <= ?
+         WHERE i.company_id = ? AND i.status = 'scheduled' AND i.scheduled_at <= ?
          ${scope ? `AND c.department_id = ${req.auth!.departmentId ?? -1}` : ''}
          ORDER BY i.scheduled_at ASC LIMIT 100`
-      ).all(in7),
+      ).all(cid, in7),
     ]);
 
     const counts = {
@@ -169,22 +172,22 @@ export function createAdminRoutes(db: DB, config: AppConfig): Router {
 
   // Compliance reminders (RTW/visa/passport/probation/document expiry):
   // preview what is due, then run to email + notify (deduplicated per window).
-  router.get('/reminders', requireAuth, requireStrictAdmin, async (_req, res) => {
-    const due = await findDueReminders(db);
+  router.get('/reminders', requireAuth, requireStrictAdmin, async (req, res) => {
+    const due = await findDueReminders(db, undefined, req.auth!.companyId);
     res.json({ due, pending: due.filter((r) => !r.alreadySent).length });
   });
 
   router.post('/reminders/run', requireAuth, requireStrictAdmin, async (req, res, next) => {
     try {
-      res.json(await runReminders(db, config, req.auth!.userId));
+      res.json(await runReminders(db, config, req.auth!.userId, req.auth!.companyId));
     } catch (err) { next(err); }
   });
 
   // Audit Logs (Admin/Super Admin ONLY; never accessible to ordinary employees)
   router.get('/audit-logs', requireAuth, requireStrictAdmin, requirePermission('audit_logs', 'view'), async (req, res) => {
     const { action, entityType, search, startDate, endDate } = req.query;
-    const conditions = ['1=1'];
-    const params: (string | number)[] = [];
+    const conditions = ['company_id = ?'];
+    const params: (string | number)[] = [req.auth!.companyId];
 
     if (action && typeof action === 'string' && action !== 'all') {
       conditions.push('action = ?');
@@ -215,17 +218,17 @@ export function createAdminRoutes(db: DB, config: AppConfig): Router {
   });
 
   // Departments CRUD
-  router.get('/departments', requireAuth, async (_req, res) => {
+  router.get('/departments', requireAuth, async (req, res) => {
     const departments = await db
         .prepare(
         `SELECT d.*, COUNT(e.id) AS employee_count
          FROM departments d
-         LEFT JOIN employees e ON e.department_id = d.id AND e.employment_status = 'active'
-         WHERE d.is_active = TRUE
+         LEFT JOIN employees e ON e.department_id = d.id AND e.company_id = d.company_id AND e.employment_status = 'active'
+         WHERE d.company_id = ? AND d.is_active = TRUE
          GROUP BY d.id
          ORDER BY d.name ASC`
       )
-      .all();
+      .all(req.auth!.companyId);
     res.json({ departments });
   });
 
@@ -239,8 +242,8 @@ export function createAdminRoutes(db: DB, config: AppConfig): Router {
         })
         .parse(req.body);
       const r = await db
-        .prepare(`INSERT INTO departments (name, code, description, is_active, created_at) VALUES (?, ?, ?, TRUE, ?)`)
-        .run(data.name, data.code, data.description, nowIso());
+        .prepare(`INSERT INTO departments (company_id, name, code, description, is_active, created_at) VALUES (?, ?, ?, ?, TRUE, ?)`)
+        .run(req.auth!.companyId, data.name, data.code, data.description, nowIso());
       await recordAudit(db, {
         actorUserId: req.auth!.userId,
         action: 'DEPARTMENT_CREATED',
@@ -257,7 +260,7 @@ export function createAdminRoutes(db: DB, config: AppConfig): Router {
 
   router.delete('/departments/:id', requireAuth, requireStrictAdmin, async (req, res) => {
     const id = Number(req.params.id);
-    await db.prepare(`UPDATE departments SET is_active = FALSE WHERE id = ?`).run(id);
+    await db.prepare(`UPDATE departments SET is_active = FALSE WHERE id = ? AND company_id = ?`).run(id, req.auth!.companyId);
     res.json({ ok: true });
   });
 
@@ -286,8 +289,8 @@ export function createAdminRoutes(db: DB, config: AppConfig): Router {
         res.status(404).json({ error: 'Role not found' });
         return;
       }
-      if (role.name === 'admin') {
-        res.status(400).json({ error: 'Admin role permissions cannot be changed here' });
+      if (role.name === 'admin' || role.name === 'owner') {
+        res.status(400).json({ error: 'Admin/owner role permissions cannot be changed here' });
         return;
       }
 
@@ -310,8 +313,8 @@ export function createAdminRoutes(db: DB, config: AppConfig): Router {
   });
 
   // Application Settings
-  router.get('/settings', requireAuth, requireStrictAdmin, requirePermission('settings', 'view'), async (_req, res) => {
-    res.json({ settings: await getAllSettings(db) });
+  router.get('/settings', requireAuth, requireStrictAdmin, requirePermission('settings', 'view'), async (req, res) => {
+    res.json({ settings: await getAllSettings(db, req.auth!.companyId) });
   });
 
   router.put('/settings', requireAuth, requireStrictAdmin, requirePermission('settings', 'edit'), async (req, res, next) => {
@@ -342,8 +345,8 @@ export function createAdminRoutes(db: DB, config: AppConfig): Router {
         res.status(400).json({ error: 'Invalid IANA timezone identifier' });
         return;
       }
-      const prev = await getAllSettings(db);
-      const updated = await updateSettings(db, body, req.auth!.userId);
+      const prev = await getAllSettings(db, req.auth!.companyId);
+      const updated = await updateSettings(db, body, req.auth!.userId, req.auth!.companyId);
       await recordAudit(db, {
         actorUserId: req.auth!.userId,
         action: 'SETTINGS_UPDATED',
@@ -366,7 +369,7 @@ export function createAdminRoutes(db: DB, config: AppConfig): Router {
         return;
       }
       const relPath = getRelativeStoragePath(config.storageDir, req.file.path);
-      await updateSettings(db, { company_logo_path: relPath }, req.auth!.userId);
+      await updateSettings(db, { company_logo_path: relPath }, req.auth!.userId, req.auth!.companyId);
       await recordAudit(db, {
         actorUserId: req.auth!.userId,
         action: 'COMPANY_LOGO_UPDATED',
@@ -390,8 +393,28 @@ export function createAdminRoutes(db: DB, config: AppConfig): Router {
         `SELECT tablename FROM pg_tables WHERE schemaname = current_schema() ORDER BY tablename`
       );
       const lines = ['-- SKM TECH EMS logical backup', 'BEGIN;'];
+      // Tenant-scoped backup: only the caller's company rows, secrets redacted.
+      const companyId = _req.auth!.companyId;
       for (const { tablename } of tables) {
-        const rows = await db.query<Record<string, unknown>>(`SELECT * FROM "${tablename.replace(/"/g, '""')}"`);
+        const cols = await db.query<{ column_name: string }>(
+          `SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = ?`,
+          [tablename]
+        );
+        const colNames = new Set(cols.map((c) => c.column_name));
+        let rows: Record<string, unknown>[];
+        if (tablename === 'companies') {
+          rows = await db.query<Record<string, unknown>>(`SELECT * FROM companies WHERE id = ?`, [companyId]);
+        } else if (colNames.has('company_id')) {
+          rows = await db.query<Record<string, unknown>>(
+            `SELECT * FROM "${tablename.replace(/"/g, '""')}" WHERE company_id = ?`, [companyId]);
+        } else {
+          rows = await db.query<Record<string, unknown>>(`SELECT * FROM "${tablename.replace(/"/g, '""')}"`);
+        }
+        for (const row of rows) {
+          for (const secret of ['password_hash', 'token_hash']) {
+            if (secret in row) row[secret] = 'REDACTED';
+          }
+        }
         if (rows.length === 0) continue;
         const columns = Object.keys(rows[0]);
         const quote = (name: string) => `"${name.replace(/"/g, '""')}"`;

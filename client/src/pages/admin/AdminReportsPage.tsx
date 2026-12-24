@@ -99,7 +99,7 @@ export function AdminReportsPage() {
       />
       <AlertBanner type="error" message={error} onDismiss={() => setError(null)} />
 
-      <div className="bg-white rounded-xl border border-slate-200 p-4 mb-5 grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+      <div className="card p-4 mb-5 grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         <select value={type} onChange={(e) => setType(e.target.value)} className="px-3 py-2 border border-slate-300 rounded-lg text-xs font-semibold bg-white">
           {REPORT_TYPES.map((rt) => <option key={rt.id} value={rt.id}>{rt.label}</option>)}
         </select>
@@ -124,7 +124,7 @@ export function AdminReportsPage() {
       {loading ? <LoadingSpinner /> : rows.length === 0 ? <EmptyState title="No data matches selected filters" /> : (
         <>
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
-            <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
+            <div className="card p-4 shadow-xs">
               <h3 className="text-sm font-semibold text-slate-900 mb-1">Status Breakdown</h3>
               <p className="text-xs text-slate-500 mb-2">Distribution of report rows by status/type</p>
               <div className="h-56">
@@ -138,7 +138,7 @@ export function AdminReportsPage() {
                 </ResponsiveContainer>
               </div>
             </div>
-            <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
+            <div className="card p-4 shadow-xs">
               <h3 className="text-sm font-semibold text-slate-900 mb-1">Status Counts</h3>
               <p className="text-xs text-slate-500 mb-2">Quick comparison across statuses</p>
               <div className="h-56">
@@ -154,7 +154,7 @@ export function AdminReportsPage() {
               </div>
             </div>
           </div>
-          <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
+          <div className="card overflow-hidden shadow-xs">
             <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 text-xs text-slate-600 font-medium">
               Showing {rows.length} record(s)
             </div>

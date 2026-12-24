@@ -99,7 +99,7 @@ export function AdminTasksPage() {
   return (
     <div>
       <PageHeader
-        title="Task Management"
+        title="Tasks"
         subtitle="Create, assign, track deadlines, and collaborate on operational tasks"
         actions={
           <>
@@ -136,7 +136,7 @@ export function AdminTasksPage() {
             const assignees = (t.assignees as Array<{ full_name: string }>) || [];
             const comments = (t.comments as Array<{ id: number; author_name: string; comment: string }>) || [];
             return (
-              <div key={String(t.id)} className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs space-y-2.5">
+              <div key={String(t.id)} className="card p-4 shadow-xs space-y-2.5">
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <h3 className="font-semibold text-sm text-slate-900">{String(t.title)}</h3>

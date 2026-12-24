@@ -28,6 +28,7 @@ import { sendEmail } from '../services/mailService.js';
 import { createAccountLink, revokeAccountLinks } from '../services/inviteService.js';
 import { generateOfferLetterPdf } from '../services/offerLetterService.js';
 import crypto from 'node:crypto';
+import { checkEmployeeCapacity, planLimitError } from '../services/companyService.js';
 
 const createEmployeeSchema = z.object({
   employeeCode: z.string().trim().min(2).max(40).optional(),
@@ -119,8 +120,8 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
     const { search, departmentId, status, onboardingStatus } = req.query;
     const scope = await getManagedEmployeeScope(db, auth);
 
-    const conditions: string[] = ['1=1'];
-    const params: (string | number)[] = [];
+    const conditions: string[] = ['e.company_id = ?'];
+    const params: (string | number)[] = [auth.companyId];
 
     if (scope) {
       conditions.push(`e.id IN (${scope.length ? scope.join(',') : -1})`);
@@ -151,10 +152,10 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
                 (SELECT COUNT(*) FROM employee_onboarding_items o WHERE o.employee_id = e.id AND o.is_completed = TRUE) AS onboarding_done,
                 (SELECT COUNT(*) FROM employee_onboarding_items o WHERE o.employee_id = e.id) AS onboarding_total
          FROM employees e
-         LEFT JOIN departments d ON d.id = e.department_id
-         LEFT JOIN users u ON u.id = e.user_id
+         LEFT JOIN departments d ON d.id = e.department_id AND d.company_id = e.company_id
+         LEFT JOIN users u ON u.id = e.user_id AND u.company_id = e.company_id
          LEFT JOIN roles r ON r.id = u.role_id
-         LEFT JOIN employees m ON m.id = e.manager_employee_id
+         LEFT JOIN employees m ON m.id = e.manager_employee_id AND m.company_id = e.company_id
          WHERE ${conditions.join(' AND ')}
          ORDER BY e.id DESC`
       )
@@ -190,11 +191,11 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
          LEFT JOIN employees m ON m.id = e.manager_employee_id
          LEFT JOIN users u ON u.id = e.user_id
          LEFT JOIN roles r ON r.id = u.role_id
-         WHERE e.id = ?`
+         WHERE e.id = ? AND e.company_id = ?`
       )
-      .get(auth.employeeId);
+      .get(auth.employeeId, auth.companyId);
 
-    const allowNameEdit = Boolean(await getSetting(db, 'allow_employee_profile_name_edit', false));
+    const allowNameEdit = Boolean(await getSetting(db, 'allow_employee_profile_name_edit', false, auth.companyId));
     res.json({ employee, allowNameEdit });
   });
 
@@ -207,11 +208,11 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
         return;
       }
       const data = selfProfileSchema.parse(req.body);
-      const current = await db.prepare(`SELECT * FROM employees WHERE id = ?`).get(auth.employeeId) as Record<
+      const current = await db.prepare(`SELECT * FROM employees WHERE id = ? AND company_id = ?`).get(auth.employeeId, auth.companyId) as Record<
         string,
         unknown
       >;
-      const allowNameEdit = Boolean(await getSetting(db, 'allow_employee_profile_name_edit', false));
+      const allowNameEdit = Boolean(await getSetting(db, 'allow_employee_profile_name_edit', false, auth.companyId));
       const now = nowIso();
 
       const nextName = allowNameEdit && data.fullName ? data.fullName : (current.full_name as string);
@@ -224,7 +225,7 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
           emergency_contact_phone = COALESCE(?, emergency_contact_phone),
           emergency_contact_relation = COALESCE(?, emergency_contact_relation),
           updated_at = ?
-         WHERE id = ?`
+         WHERE id = ? AND company_id = ?`
       ).run(
         nextName,
         data.phone ?? null,
@@ -233,7 +234,8 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
         data.emergencyContactPhone ?? null,
         data.emergencyContactRelation ?? null,
         now,
-        auth.employeeId
+        auth.employeeId,
+        auth.companyId
       );
 
       await recordAudit(db, {
@@ -258,9 +260,9 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
         title: 'Employee Profile Updated',
         message: `${auth.fullName} updated their personal contact details.`,
         linkUrl: `/admin/employees/${auth.employeeId}`,
-      });
+      }, auth.companyId);
 
-      const updated = await db.prepare(`SELECT * FROM employees WHERE id = ?`).get(auth.employeeId);
+      const updated = await db.prepare(`SELECT * FROM employees WHERE id = ? AND company_id = ?`).get(auth.employeeId, auth.companyId);
       res.json({ employee: updated });
     } catch (err) {
       next(err);
@@ -272,7 +274,7 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
     try {
       const targetId = Number(req.params.id);
       const auth = req.auth!;
-      if (auth.employeeId !== targetId && !isAdminRole(auth.roleName)) {
+      if (!(await canAccessEmployee(db, auth, targetId))) {
         res.status(403).json({ error: 'Access denied' });
         return;
       }
@@ -280,7 +282,7 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
         res.status(400).json({ error: 'Photo file is required' });
         return;
       }
-      const emp = await db.prepare(`SELECT profile_photo_path FROM employees WHERE id = ?`).get(targetId) as
+      const emp = await db.prepare(`SELECT profile_photo_path FROM employees WHERE id = ? AND company_id = ?`).get(targetId, auth.companyId) as
         | { profile_photo_path: string | null }
         | undefined;
       if (!emp) {
@@ -291,10 +293,11 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
         removeStoredFile(config.storageDir, emp.profile_photo_path);
       }
       const relPath = getRelativeStoragePath(config.storageDir, req.file.path);
-      await db.prepare(`UPDATE employees SET profile_photo_path = ?, updated_at = ? WHERE id = ?`).run(
+      await db.prepare(`UPDATE employees SET profile_photo_path = ?, updated_at = ? WHERE id = ? AND company_id = ?`).run(
         relPath,
         nowIso(),
-        targetId
+        targetId,
+        auth.companyId
       );
 
       await recordAudit(db, {
@@ -318,7 +321,7 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
       res.status(403).json({ error: 'Access denied' });
       return;
     }
-    const emp = await db.prepare(`SELECT profile_photo_path FROM employees WHERE id = ?`).get(targetId) as
+    const emp = await db.prepare(`SELECT profile_photo_path FROM employees WHERE id = ? AND company_id = ?`).get(targetId, req.auth!.companyId) as
       | { profile_photo_path: string | null }
       | undefined;
     if (!emp?.profile_photo_path) {
@@ -329,10 +332,10 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
   });
 
   // Onboarding Checklist Templates (Admin configurable)
-  router.get('/onboarding/templates', requireAuth, requireAdmin, async (_req, res) => {
+  router.get('/onboarding/templates', requireAuth, requireAdmin, async (req, res) => {
     const templates = await db
-        .prepare(`SELECT * FROM onboarding_checklist_templates ORDER BY sort_order ASC, id ASC`)
-      .all();
+        .prepare(`SELECT * FROM onboarding_checklist_templates WHERE company_id = ? ORDER BY sort_order ASC, id ASC`)
+      .all(req.auth!.companyId);
     res.json({ templates });
   });
 
@@ -347,10 +350,10 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
       const data = schema.parse(req.body);
       const r = await db
         .prepare(
-          `INSERT INTO onboarding_checklist_templates (title, description, sort_order, is_required, is_active, created_at)
-           VALUES (?, ?, ?, ?, TRUE, ?)`
+          `INSERT INTO onboarding_checklist_templates (company_id, title, description, sort_order, is_required, is_active, created_at)
+           VALUES (?, ?, ?, ?, ?, TRUE, ?)`
         )
-        .run(data.title, data.description, data.sortOrder, data.isRequired ? 1 : 0, nowIso());
+        .run(req.auth!.companyId, data.title, data.description, data.sortOrder, data.isRequired ? 1 : 0, nowIso());
       await recordAudit(db, {
         actorUserId: req.auth!.userId,
         action: 'ONBOARDING_TEMPLATE_CREATED',
@@ -378,8 +381,8 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
       await db.prepare(
         `UPDATE onboarding_checklist_templates
          SET title = ?, description = ?, sort_order = ?, is_required = ?, is_active = ?
-         WHERE id = ?`
-      ).run(data.title, data.description, data.sortOrder, data.isRequired ? 1 : 0, data.isActive ? 1 : 0, Number(req.params.id));
+         WHERE id = ? AND company_id = ?`
+      ).run(data.title, data.description, data.sortOrder, data.isRequired ? 1 : 0, data.isActive ? 1 : 0, Number(req.params.id), req.auth!.companyId);
       res.json({ ok: true });
     } catch (err) {
       next(err);
@@ -387,7 +390,7 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
   });
 
   router.delete('/onboarding/templates/:id', requireAuth, requireStrictAdmin, async (req, res) => {
-    await db.prepare(`DELETE FROM onboarding_checklist_templates WHERE id = ?`).run(Number(req.params.id));
+    await db.prepare(`DELETE FROM onboarding_checklist_templates WHERE id = ? AND company_id = ?`).run(Number(req.params.id), req.auth!.companyId);
     res.json({ ok: true });
   });
 
@@ -497,11 +500,11 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
     const activityHistory = await db
         .prepare(
         `SELECT * FROM audit_logs
-         WHERE (entity_type = 'employee' AND entity_id = ?)
-            OR details LIKE ?
+         WHERE company_id = ? AND ((entity_type = 'employee' AND entity_id = ?)
+            OR details LIKE ?)
          ORDER BY created_at DESC LIMIT 100`
       )
-      .all(String(id), `%${(employee as { employee_code: string }).employee_code}%`);
+      .all(req.auth!.companyId, String(id), `%${(employee as { employee_code: string }).employee_code}%`);
 
     res.json({
       employee: visibleEmployee,
@@ -580,6 +583,18 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
         res.status(400).json({ error: 'Invalid role' });
         return;
       }
+      const capacity = await checkEmployeeCapacity(db, auth.companyId, 1);
+      if (!capacity.ok) {
+        res.status(403).json({ error: planLimitError(capacity) });
+        return;
+      }
+      if (data.departmentId) {
+        const dept = await db.prepare(`SELECT id FROM departments WHERE id = ? AND company_id = ?`).get(data.departmentId, auth.companyId);
+        if (!dept) { res.status(400).json({ error: 'Department not found in your company' }); return; }
+      }
+      if (data.managerEmployeeId && !(await canAccessEmployee(db, auth, data.managerEmployeeId))) {
+        res.status(400).json({ error: 'Manager not found in your company' }); return;
+      }
       if (data.createAccount && (!data.username || !data.password)) {
         res.status(400).json({ error: 'Username and initial password are required when creating an account' });
         return;
@@ -596,10 +611,10 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
           const passwordHash = hashPassword(data.password);
           const uRes = await db
         .prepare(
-              `INSERT INTO users (username, email, password_hash, role_id, status, must_change_password, created_at, updated_at)
-               VALUES (?, ?, ?, ?, 'active', TRUE, ?, ?)`
+              `INSERT INTO users (company_id, username, email, password_hash, role_id, status, must_change_password, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, 'active', TRUE, ?, ?)`
             )
-            .run(data.username, data.email, passwordHash, role.id, now, now);
+            .run(auth.companyId, data.username, data.email, passwordHash, role.id, now, now);
           userId = Number(uRes.lastInsertRowid);
         }
 
@@ -610,14 +625,15 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
         const eRes = await db
         .prepare(
             `INSERT INTO employees (
-              user_id, employee_code, full_name, email, phone, address,
+              company_id, user_id, employee_code, full_name, email, phone, address,
               emergency_contact_name, emergency_contact_phone, emergency_contact_relation,
               ni_number, share_code, passport_number, passport_expiry_date, right_to_work_status, visa_type, visa_expiry_date,
               department_id, job_title, manager_employee_id, employment_type, employment_status,
               start_date, end_date, probation_end_date, onboarding_status, verification_status, admin_notes, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, 'not_submitted', ?, ?, ?)`
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, 'not_submitted', ?, ?, ?)`
           )
           .run(
+            auth.companyId,
             userId,
             empCode,
             data.fullName,
@@ -650,20 +666,21 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
 
         // Generate onboarding checklist items from active templates
         const templates = await db
-        .prepare(`SELECT * FROM onboarding_checklist_templates WHERE is_active = TRUE ORDER BY sort_order ASC, id ASC`)
-          .all() as { id: number; title: string; description: string; is_required: number; sort_order: number }[];
+        .prepare(`SELECT * FROM onboarding_checklist_templates WHERE company_id = ? AND is_active = TRUE ORDER BY sort_order ASC, id ASC`)
+          .all(auth.companyId) as { id: number; title: string; description: string; is_required: number; sort_order: number }[];
         const insertOb = await db.prepare(
-          `INSERT INTO employee_onboarding_items (employee_id, template_id, title, description, is_required, is_completed, sort_order)
-           VALUES (?, ?, ?, ?, ?, FALSE, ?)`
+          `INSERT INTO employee_onboarding_items (company_id, employee_id, template_id, title, description, is_required, is_completed, sort_order)
+           VALUES (?, ?, ?, ?, ?, ?, FALSE, ?)`
         );
         for (const tpl of templates) {
-          await insertOb.run(newEmpId, tpl.id, tpl.title, tpl.description, tpl.is_required, tpl.sort_order);
+          await insertOb.run(auth.companyId, newEmpId, tpl.id, tpl.title, tpl.description, tpl.is_required, tpl.sort_order);
         }
 
         await db.prepare(
-          `INSERT INTO employment_history (employee_id, event_type, effective_date, details, new_data_json, actor_user_id, created_at)
-           VALUES (?, 'hired', ?, ?, ?, ?, ?)`
+          `INSERT INTO employment_history (company_id, employee_id, event_type, effective_date, details, new_data_json, actor_user_id, created_at)
+           VALUES (?, ?, 'hired', ?, ?, ?, ?, ?)`
         ).run(
+          auth.companyId,
           newEmpId,
           data.startDate,
           `Hired as ${data.jobTitle || 'Employee'} (${empCode})`,
@@ -685,7 +702,7 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
         return newEmpId;
       });
 
-      const created = await db.prepare(`SELECT * FROM employees WHERE id = ?`).get(employeeId);
+      const created = await db.prepare(`SELECT * FROM employees WHERE id = ? AND company_id = ?`).get(employeeId, auth.companyId);
       res.status(201).json({ employee: created });
     } catch (err) {
       next(err);
@@ -698,7 +715,7 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
       const id = Number(req.params.id);
       const data = updateEmployeeSchema.parse(req.body);
       const auth = req.auth!;
-      const existing = await db.prepare(`SELECT * FROM employees WHERE id = ?`).get(id) as
+      const existing = await db.prepare(`SELECT * FROM employees WHERE id = ? AND company_id = ?`).get(id, auth.companyId) as
         | (Record<string, unknown> & { user_id: number | null; email: string })
         | undefined;
       if (!existing) {
@@ -709,6 +726,23 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
       if (data.roleName && !['admin', 'manager', 'employee'].includes(data.roleName)) {
         res.status(400).json({ error: 'Invalid role' });
         return;
+      }
+      if (data.departmentId) {
+        const dept = await db.prepare(`SELECT id FROM departments WHERE id = ? AND company_id = ?`).get(data.departmentId, auth.companyId);
+        if (!dept) { res.status(400).json({ error: 'Department not found in your company' }); return; }
+      }
+      if (data.managerEmployeeId && !(await canAccessEmployee(db, auth, data.managerEmployeeId))) {
+        res.status(400).json({ error: 'Manager not found in your company' }); return;
+      }
+      // Only an owner may change an owner's role.
+      if (data.roleName && existing.user_id && auth.roleName !== 'owner') {
+        const targetRole = await db.prepare(
+          `SELECT r.name FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = ? AND u.company_id = ?`
+        ).get(existing.user_id, auth.companyId) as { name: string } | undefined;
+        if (targetRole?.name === 'owner') {
+          res.status(403).json({ error: 'Only the company owner can change the owner role' });
+          return;
+        }
       }
 
       const now = nowIso();
@@ -740,7 +774,7 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
             onboarding_status = COALESCE(?, onboarding_status),
             admin_notes = COALESCE(?, admin_notes),
             updated_at = ?
-          WHERE id = ?`
+          WHERE id = ? AND company_id = ?`
         ).run(
           data.employeeCode ?? null,
           data.fullName ?? null,
@@ -767,15 +801,17 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
           data.onboardingStatus ?? null,
           data.adminNotes ?? null,
           now,
-          id
+          id,
+          auth.companyId
         );
 
         if (existing.user_id) {
           if (data.email) {
-            await db.prepare(`UPDATE users SET email = ?, updated_at = ? WHERE id = ?`).run(
+            await db.prepare(`UPDATE users SET email = ?, updated_at = ? WHERE id = ? AND company_id = ?`).run(
               data.email,
               now,
-              existing.user_id
+              existing.user_id,
+              auth.companyId
             );
           }
           if (data.roleName) {
@@ -783,19 +819,20 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
               | { id: number }
               | undefined;
             if (role) {
-              await db.prepare(`UPDATE users SET role_id = ?, updated_at = ? WHERE id = ?`).run(
+              await db.prepare(`UPDATE users SET role_id = ?, updated_at = ? WHERE id = ? AND company_id = ?`).run(
                 role.id,
                 now,
-                existing.user_id
+                existing.user_id,
+                auth.companyId
               );
             }
           }
         }
 
         await db.prepare(
-          `INSERT INTO employment_history (employee_id, event_type, effective_date, details, previous_data_json, new_data_json, actor_user_id, created_at)
-           VALUES (?, 'updated', ?, 'Employee details updated by Admin', ?, ?, ?, ?)`
-        ).run(id, now.slice(0, 10), JSON.stringify(existing), JSON.stringify(data), auth.userId, now);
+          `INSERT INTO employment_history (company_id, employee_id, event_type, effective_date, details, previous_data_json, new_data_json, actor_user_id, created_at)
+           VALUES (?, ?, 'updated', ?, 'Employee details updated by Admin', ?, ?, ?, ?)`
+        ).run(auth.companyId, id, now.slice(0, 10), JSON.stringify(existing), JSON.stringify(data), auth.userId, now);
 
         await recordAudit(db, {
           actorUserId: auth.userId,
@@ -809,7 +846,7 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
         });
       });
 
-      const updated = await db.prepare(`SELECT * FROM employees WHERE id = ?`).get(id);
+      const updated = await db.prepare(`SELECT * FROM employees WHERE id = ? AND company_id = ?`).get(id, auth.companyId);
       res.json({ employee: updated });
     } catch (err) {
       next(err);
@@ -822,7 +859,7 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
       const id = Number(req.params.id);
       const { action, effectiveDate, reason } = lifecycleSchema.parse(req.body);
       const auth = req.auth!;
-      const emp = await db.prepare(`SELECT * FROM employees WHERE id = ?`).get(id) as
+      const emp = await db.prepare(`SELECT * FROM employees WHERE id = ? AND company_id = ?`).get(id, auth.companyId) as
         | { id: number; user_id: number | null; full_name: string; employee_code: string; employment_status: string }
         | undefined;
       if (!emp) {
@@ -846,25 +883,27 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
       await withTransaction(db, async () => {
         if (action === 'terminate') {
           await db.prepare(
-            `UPDATE employees SET employment_status = ?, end_date = ?, updated_at = ? WHERE id = ?`
-          ).run(mapped.empStatus, effDate, now, id);
+            `UPDATE employees SET employment_status = ?, end_date = ?, updated_at = ? WHERE id = ? AND company_id = ?`
+          ).run(mapped.empStatus, effDate, now, id, auth.companyId);
         } else if (action === 'rehire') {
           await db.prepare(
-            `UPDATE employees SET employment_status = ?, start_date = ?, end_date = NULL, updated_at = ? WHERE id = ?`
-          ).run(mapped.empStatus, effDate, now, id);
+            `UPDATE employees SET employment_status = ?, start_date = ?, end_date = NULL, updated_at = ? WHERE id = ? AND company_id = ?`
+          ).run(mapped.empStatus, effDate, now, id, auth.companyId);
         } else {
-          await db.prepare(`UPDATE employees SET employment_status = ?, updated_at = ? WHERE id = ?`).run(
+          await db.prepare(`UPDATE employees SET employment_status = ?, updated_at = ? WHERE id = ? AND company_id = ?`).run(
             mapped.empStatus,
             now,
-            id
+            id,
+            auth.companyId
           );
         }
 
         if (emp.user_id) {
-          await db.prepare(`UPDATE users SET status = ?, updated_at = ? WHERE id = ?`).run(
+          await db.prepare(`UPDATE users SET status = ?, updated_at = ? WHERE id = ? AND company_id = ?`).run(
             mapped.userStatus,
             now,
-            emp.user_id
+            emp.user_id,
+            auth.companyId
           );
           if (mapped.userStatus !== 'active') {
             await db.prepare(
@@ -875,9 +914,10 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
         }
 
         await db.prepare(
-          `INSERT INTO employment_history (employee_id, event_type, effective_date, details, previous_data_json, new_data_json, actor_user_id, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+          `INSERT INTO employment_history (company_id, employee_id, event_type, effective_date, details, previous_data_json, new_data_json, actor_user_id, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
         ).run(
+          auth.companyId,
           id,
           mapped.historyEvent,
           effDate,
@@ -917,7 +957,7 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
           mustChangePassword: z.boolean().optional().default(true),
         })
         .parse(req.body);
-      const emp = await db.prepare(`SELECT user_id, full_name, employee_code FROM employees WHERE id = ?`).get(id) as
+      const emp = await db.prepare(`SELECT user_id, full_name, employee_code FROM employees WHERE id = ? AND company_id = ?`).get(id, req.auth!.companyId) as
         | { user_id: number | null; full_name: string; employee_code: string }
         | undefined;
       if (!emp?.user_id) {
@@ -969,8 +1009,8 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
       const id = Number(req.params.id);
       const emp = await db.prepare(
         `SELECT e.id, e.full_name, e.employee_code, e.email, e.user_id, u.username
-         FROM employees e LEFT JOIN users u ON u.id = e.user_id WHERE e.id = ?`
-      ).get(id) as
+         FROM employees e LEFT JOIN users u ON u.id = e.user_id AND u.company_id = e.company_id WHERE e.id = ? AND e.company_id = ?`
+      ).get(id, req.auth!.companyId) as
         | { id: number; full_name: string; employee_code: string; email: string; user_id: number | null; username: string | null }
         | undefined;
       if (!emp) { res.status(404).json({ error: 'Employee not found' }); return; }
@@ -980,7 +1020,7 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
       }
       if (!emp.email) { res.status(400).json({ error: 'Employee has no email address on record.' }); return; }
 
-      const settings = await getAllSettings(db);
+      const settings = await getAllSettings(db, req.auth!.companyId);
       const companyName = String(settings.company_name || 'Your company');
       // Secure single-use invite link (72h) — no plain-text password is
       // emailed or stored. Resending revokes the previous link.
@@ -1030,7 +1070,7 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
   router.post('/:id/revoke-invites', requireAuth, requireStrictAdmin, async (req, res, next) => {
     try {
       const id = Number(req.params.id);
-      const emp = await db.prepare(`SELECT user_id, full_name, employee_code FROM employees WHERE id = ?`).get(id) as
+      const emp = await db.prepare(`SELECT user_id, full_name, employee_code FROM employees WHERE id = ? AND company_id = ?`).get(id, req.auth!.companyId) as
         | { user_id: number | null; full_name: string; employee_code: string } | undefined;
       if (!emp) { res.status(404).json({ error: 'Employee not found' }); return; }
       const revoked = emp.user_id ? await revokeAccountLinks(db, emp.user_id) : 0;
@@ -1061,12 +1101,13 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
       }).parse(req.body ?? {});
       const emp = await db.prepare(
         `SELECT e.*, d.name AS department_name, m.full_name AS manager_name
-         FROM employees e LEFT JOIN departments d ON d.id = e.department_id
-         LEFT JOIN employees m ON m.id = e.manager_employee_id WHERE e.id = ?`
-      ).get(id) as Record<string, unknown> | undefined;
+         FROM employees e LEFT JOIN departments d ON d.id = e.department_id AND d.company_id = e.company_id
+         LEFT JOIN employees m ON m.id = e.manager_employee_id AND m.company_id = e.company_id
+         WHERE e.id = ? AND e.company_id = ?`
+      ).get(id, req.auth!.companyId) as Record<string, unknown> | undefined;
       if (!emp) { res.status(404).json({ error: 'Employee not found' }); return; }
 
-      const settings = await getAllSettings(db);
+      const settings = await getAllSettings(db, req.auth!.companyId);
       const pdf = await generateOfferLetterPdf({
         companyName: String(settings.company_name || 'Company'),
         companyAddress: String(settings.company_address || ''),
@@ -1095,16 +1136,17 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
         const storedName = `${Date.now()}-${crypto.randomBytes(8).toString('hex')}.pdf`;
         const storedPath = await storeBuffer(config.storageDir, 'documents', storedName, pdf, 'application/pdf');
         const category = await db.prepare(
-          `SELECT id FROM document_categories WHERE name = 'Employment Contract' LIMIT 1`
-        ).get() as { id: number } | undefined;
+          `SELECT id FROM document_categories WHERE company_id = ? AND name = 'Employment Contract' LIMIT 1`
+        ).get(req.auth!.companyId) as { id: number } | undefined;
         const now = nowIso();
         const r = await db.prepare(
           `INSERT INTO documents (
-            title, category_id, folder_name, owner_employee_id, scope, original_filename,
+            company_id, title, category_id, folder_name, owner_employee_id, scope, original_filename,
             stored_path, mime_type, file_size, version, document_date, notes, is_private,
             verification_status, uploaded_by_user_id, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, 'contract', ?, ?, 'application/pdf', ?, 1, ?, ?, 1, 'not_submitted', ?, ?, ?)`
+          ) VALUES (?, ?, ?, ?, ?, 'contract', ?, ?, 'application/pdf', ?, 1, ?, ?, 1, 'not_submitted', ?, ?, ?)`
         ).run(
+          req.auth!.companyId,
           `Offer Letter — ${String(emp.full_name)}`,
           category?.id ?? null,
           `${String(emp.start_date).slice(0, 4)}/Employment Contract`,
@@ -1147,37 +1189,41 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
         })
         .parse(req.body);
 
+      const empCheck = await db.prepare(`SELECT id FROM employees WHERE id = ? AND company_id = ?`).get(empId, req.auth!.companyId);
+      if (!empCheck) { res.status(404).json({ error: 'Employee not found' }); return; }
       const now = nowIso();
       await db.prepare(
         `UPDATE employee_onboarding_items
          SET is_completed = ?, completed_by_user_id = ?, completed_at = ?, notes = ?
-         WHERE id = ? AND employee_id = ?`
+         WHERE id = ? AND employee_id = ? AND company_id = ?`
       ).run(
         isCompleted ? 1 : 0,
         isCompleted ? req.auth!.userId : null,
         isCompleted ? now : null,
         notes,
         itemId,
-        empId
+        empId,
+        req.auth!.companyId
       );
 
       // Recalculate overall onboarding status automatically if needed
       const counts = await db
         .prepare(
           `SELECT COUNT(*) AS total, SUM(CASE WHEN is_completed = TRUE THEN 1 ELSE 0 END) AS done
-           FROM employee_onboarding_items WHERE employee_id = ?`
+           FROM employee_onboarding_items WHERE employee_id = ? AND company_id = ?`
         )
-        .get(empId) as { total: number; done: number };
+        .get(empId, req.auth!.companyId) as { total: number; done: number };
       const autoStatus =
         counts.total > 0 && counts.done === counts.total
           ? 'completed'
           : counts.done > 0
             ? 'in_progress'
             : 'pending';
-      await db.prepare(`UPDATE employees SET onboarding_status = ?, updated_at = ? WHERE id = ?`).run(
+      await db.prepare(`UPDATE employees SET onboarding_status = ?, updated_at = ? WHERE id = ? AND company_id = ?`).run(
         autoStatus,
         now,
-        empId
+        empId,
+        req.auth!.companyId
       );
 
       await recordAudit(db, {
@@ -1205,7 +1251,7 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
           confirmCode: z.string().trim().min(1),
         })
         .parse(req.body);
-      const emp = await db.prepare(`SELECT * FROM employees WHERE id = ?`).get(id) as
+      const emp = await db.prepare(`SELECT * FROM employees WHERE id = ? AND company_id = ?`).get(id, req.auth!.companyId) as
         | { id: number; user_id: number | null; employee_code: string; full_name: string }
         | undefined;
       if (!emp) {
@@ -1232,9 +1278,9 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
           reason,
           ipAddress: req.ip || '',
         });
-        await db.prepare(`DELETE FROM employees WHERE id = ?`).run(id);
+        await db.prepare(`DELETE FROM employees WHERE id = ? AND company_id = ?`).run(id, req.auth!.companyId);
         if (emp.user_id) {
-          await db.prepare(`DELETE FROM users WHERE id = ?`).run(emp.user_id);
+          await db.prepare(`DELETE FROM users WHERE id = ? AND company_id = ?`).run(emp.user_id, req.auth!.companyId);
         }
       });
 

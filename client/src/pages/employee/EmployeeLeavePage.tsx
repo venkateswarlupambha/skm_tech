@@ -84,7 +84,7 @@ export function EmployeeLeavePage() {
 
       {loading ? <LoadingSpinner /> : (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
+          <div className="lg:col-span-2 card p-4 shadow-xs">
             <h3 className="text-sm font-semibold text-slate-900 mb-3">My Leave Requests</h3>
             {requests.length === 0 ? <EmptyState title="No leave requests yet" /> : (
               <div className="divide-y divide-slate-100 text-xs">
@@ -101,7 +101,7 @@ export function EmployeeLeavePage() {
             )}
           </div>
 
-          <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
+          <div className="card p-4 shadow-xs">
             <h3 className="text-sm font-semibold text-slate-900 mb-3">Company & Public Holidays</h3>
             {holidays.length === 0 ? <p className="text-xs text-slate-500">No holidays listed.</p> : (
               <div className="divide-y divide-slate-100 text-xs">

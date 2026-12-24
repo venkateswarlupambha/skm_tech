@@ -3,6 +3,7 @@ import { DB, withTransaction } from '../db/database.js';
 import { nowIso } from '../config/timezone.js';
 import { hashPassword } from '../utils/crypto.js';
 import { recordAudit } from './auditService.js';
+import { checkEmployeeCapacity, planLimitError } from './companyService.js';
 
 /**
  * Historical employee CSV import with a dry-run preview.
@@ -120,7 +121,8 @@ function normaliseEnum(value: string, allowed: string[], fallback: string): stri
   return allowed.includes(v) ? v : null;
 }
 
-export async function previewEmployeeImport(db: DB, csvText: string): Promise<ImportPreview> {
+export async function previewEmployeeImport(db: DB, csvText: string, companyId?: number | null): Promise<ImportPreview> {
+  const cid = companyId ?? (await db.prepare(`SELECT id FROM companies ORDER BY id ASC LIMIT 1`).get() as { id: number } | undefined)?.id ?? 0;
   const table = parseCsv(csvText);
   if (table.length < 2) {
     return { totalRows: 0, validRows: 0, errorRows: 0, rows: [], unknownHeaders: [], missingHeaders: ['full_name', 'email', 'start_date'] };
@@ -130,11 +132,11 @@ export async function previewEmployeeImport(db: DB, csvText: string): Promise<Im
   const unknownHeaders = rawHeaders.filter((h, i) => h && !headers[i]);
   const missingHeaders = ['full_name', 'email', 'start_date'].filter((h) => !headers.includes(h));
 
-  const departments = await db.prepare(`SELECT id, name, code FROM departments`).all() as Array<{ id: number; name: string; code: string }>;
+  const departments = await db.prepare(`SELECT id, name, code FROM departments WHERE company_id = ?`).all(cid) as Array<{ id: number; name: string; code: string }>;
   const deptByKey = new Map<string, number>();
   for (const d of departments) { deptByKey.set(d.name.toLowerCase(), d.id); deptByKey.set(d.code.toLowerCase(), d.id); }
 
-  const existing = await db.prepare(`SELECT email, employee_code FROM employees`).all() as Array<{ email: string; employee_code: string }>;
+  const existing = await db.prepare(`SELECT email, employee_code FROM employees WHERE company_id = ?`).all(cid) as Array<{ email: string; employee_code: string }>;
   const existingEmails = new Set(existing.map((e) => e.email.toLowerCase()));
   const existingCodes = new Set(existing.map((e) => e.employee_code.toLowerCase()));
   const existingUsers = await db.prepare(`SELECT email FROM users`).all() as Array<{ email: string }>;
@@ -237,9 +239,10 @@ export interface ImportCommitResult {
  */
 export async function commitEmployeeImport(
   db: DB,
-  opts: { csvText: string; filename?: string; createAccounts: boolean; rejectOnAnyError: boolean; actorUserId: number; ipAddress?: string }
+  opts: { csvText: string; filename?: string; createAccounts: boolean; rejectOnAnyError: boolean; actorUserId: number; companyId?: number | null; ipAddress?: string }
 ): Promise<ImportCommitResult> {
-  const preview = await previewEmployeeImport(db, opts.csvText);
+  const cid = opts.companyId ?? (await db.prepare(`SELECT id FROM companies ORDER BY id ASC LIMIT 1`).get() as { id: number } | undefined)?.id ?? 0;
+  const preview = await previewEmployeeImport(db, opts.csvText, cid);
   if (preview.missingHeaders.length) {
     throw Object.assign(new Error(`CSV is missing required column(s): ${preview.missingHeaders.join(', ')}`), { status: 400 });
   }
@@ -247,6 +250,10 @@ export async function commitEmployeeImport(
     throw Object.assign(new Error(`Import stopped: ${preview.errorRows} row(s) have errors. Fix them or import valid rows only.`), { status: 400, preview });
   }
   const valid = preview.rows.filter((r) => r.status === 'valid');
+  const capacity = await checkEmployeeCapacity(db, cid, valid.filter((r) => r.data.employment_status !== 'archived').length);
+  if (!capacity.ok) {
+    throw Object.assign(new Error(planLimitError(capacity)), { status: 403, preview });
+  }
   const now = nowIso();
   const created: ImportCommitResult['employees'] = [];
   let createdAccounts = 0;
@@ -255,7 +262,7 @@ export async function commitEmployeeImport(
     const role = await tx.prepare(`SELECT id FROM roles WHERE name = 'employee'`).get() as { id: number } | undefined;
     let seq = (await tx.prepare(`SELECT COALESCE(MAX(id), 0) + 1 AS n FROM employees`).get() as { n: number }).n;
     const emailToId = new Map<string, number>();
-    const existingEmps = await tx.prepare(`SELECT id, email FROM employees`).all() as Array<{ id: number; email: string }>;
+    const existingEmps = await tx.prepare(`SELECT id, email FROM employees WHERE company_id = ?`).all(cid) as Array<{ id: number; email: string }>;
     for (const e of existingEmps) emailToId.set(e.email.toLowerCase(), e.id);
 
     for (const row of valid) {
@@ -267,9 +274,9 @@ export async function commitEmployeeImport(
         const clash = await tx.prepare(`SELECT id FROM users WHERE username = ?`).get(username);
         if (clash) username = `${username}${seq}`;
         const uRes = await tx.prepare(
-          `INSERT INTO users (username, email, password_hash, role_id, status, must_change_password, created_at, updated_at)
-           VALUES (?, ?, ?, ?, 'active', TRUE, ?, ?)`
-        ).run(username, d.email, hashPassword(crypto.randomBytes(32).toString('hex')), role.id, now, now);
+          `INSERT INTO users (company_id, username, email, password_hash, role_id, status, must_change_password, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, 'active', TRUE, ?, ?)`
+        ).run(cid, username, d.email, hashPassword(crypto.randomBytes(32).toString('hex')), role.id, now, now);
         userId = Number(uRes.lastInsertRowid);
         createdAccounts++;
       }
@@ -277,14 +284,14 @@ export async function commitEmployeeImport(
       seq++;
       const eRes = await tx.prepare(
         `INSERT INTO employees (
-          user_id, employee_code, full_name, email, phone, address,
+          company_id, user_id, employee_code, full_name, email, phone, address,
           emergency_contact_name, emergency_contact_phone, ni_number,
           right_to_work_status, visa_type, visa_expiry_date, passport_expiry_date,
           department_id, job_title, employment_type, employment_status,
           start_date, end_date, probation_end_date, onboarding_status, admin_notes, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(
-        userId, empCode, d.full_name, d.email, d.phone || '', d.address || '',
+        cid, userId, empCode, d.full_name, d.email, d.phone || '', d.address || '',
         d.emergency_contact_name || '', d.emergency_contact_phone || '', d.ni_number || '',
         d.right_to_work_status || '', d.visa_type || '', d.visa_expiry_date || null, d.passport_expiry_date || null,
         d.department_id ? Number(d.department_id) : null, d.job_title || '', d.employment_type, d.employment_status,
@@ -298,24 +305,24 @@ export async function commitEmployeeImport(
 
       if (d.employment_status === 'active') {
         const templates = await tx.prepare(
-          `SELECT * FROM onboarding_checklist_templates WHERE is_active = TRUE ORDER BY sort_order ASC, id ASC`
-        ).all() as Array<{ id: number; title: string; description: string; is_required: boolean; sort_order: number }>;
+          `SELECT * FROM onboarding_checklist_templates WHERE company_id = ? AND is_active = TRUE ORDER BY sort_order ASC, id ASC`
+        ).all(cid) as Array<{ id: number; title: string; description: string; is_required: boolean; sort_order: number }>;
         for (const tpl of templates) {
           await tx.prepare(
-            `INSERT INTO employee_onboarding_items (employee_id, template_id, title, description, is_required, is_completed, sort_order)
-             VALUES (?, ?, ?, ?, ?, FALSE, ?)`
-          ).run(empId, tpl.id, tpl.title, tpl.description, tpl.is_required, tpl.sort_order);
+            `INSERT INTO employee_onboarding_items (company_id, employee_id, template_id, title, description, is_required, is_completed, sort_order)
+             VALUES (?, ?, ?, ?, ?, ?, FALSE, ?)`
+          ).run(cid, empId, tpl.id, tpl.title, tpl.description, tpl.is_required, tpl.sort_order);
         }
       }
       await tx.prepare(
-        `INSERT INTO employment_history (employee_id, event_type, effective_date, details, actor_user_id, created_at)
-         VALUES (?, 'hired', ?, ?, ?, ?)`
-      ).run(empId, d.start_date, `Hired as ${d.job_title || 'Employee'} (${empCode}) — historical import`, opts.actorUserId, now);
+        `INSERT INTO employment_history (company_id, employee_id, event_type, effective_date, details, actor_user_id, created_at)
+         VALUES (?, ?, 'hired', ?, ?, ?, ?)`
+      ).run(cid, empId, d.start_date, `Hired as ${d.job_title || 'Employee'} (${empCode}) — historical import`, opts.actorUserId, now);
       if (d.end_date && (d.employment_status === 'terminated' || d.employment_status === 'archived')) {
         await tx.prepare(
-          `INSERT INTO employment_history (employee_id, event_type, effective_date, details, actor_user_id, created_at)
-           VALUES (?, ?, ?, ?, ?, ?)`
-        ).run(empId, d.employment_status === 'archived' ? 'archived' : 'terminated', d.end_date,
+          `INSERT INTO employment_history (company_id, employee_id, event_type, effective_date, details, actor_user_id, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`
+        ).run(cid, empId, d.employment_status === 'archived' ? 'archived' : 'terminated', d.end_date,
           `Employment ended — historical import`, opts.actorUserId, now);
       }
     }
@@ -327,20 +334,21 @@ export async function commitEmployeeImport(
       const managerId = emailToId.get(managerEmail);
       const empId = emailToId.get(row.data.email);
       if (managerId && empId && managerId !== empId) {
-        await tx.prepare(`UPDATE employees SET manager_employee_id = ?, updated_at = ? WHERE id = ?`).run(managerId, now, empId);
+        await tx.prepare(`UPDATE employees SET manager_employee_id = ?, updated_at = ? WHERE id = ? AND company_id = ?`).run(managerId, now, empId, cid);
       }
     }
 
     await tx.prepare(
-      `INSERT INTO employee_import_runs (filename, total_rows, imported_rows, skipped_rows, error_rows, create_accounts, report_json, imported_by_user_id, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO employee_import_runs (company_id, filename, total_rows, imported_rows, skipped_rows, error_rows, create_accounts, report_json, imported_by_user_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
-      opts.filename || 'pasted.csv', preview.totalRows, created.length,
+      cid, opts.filename || 'pasted.csv', preview.totalRows, created.length,
       preview.errorRows, preview.errorRows, opts.createAccounts,
       JSON.stringify({ errors: preview.rows.filter((r) => r.errors.length).map((r) => ({ row: r.rowNumber, email: r.email, errors: r.errors })) }),
       opts.actorUserId, now
     );
     await recordAudit(tx, {
+      companyId: cid,
       actorUserId: opts.actorUserId, action: 'EMPLOYEES_IMPORTED', entityType: 'employee_import',
       details: `Historical CSV import: ${created.length} imported, ${preview.errorRows} error row(s) skipped, ${createdAccounts} login account(s) created (invite link needed to set password)`,
       ipAddress: opts.ipAddress || '',

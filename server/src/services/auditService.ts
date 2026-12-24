@@ -2,6 +2,7 @@ import { DB } from '../db/database.js';
 import { nowIso } from '../config/timezone.js';
 
 export interface AuditInput {
+  companyId?: number | null;
   actorUserId?: number | null;
   actorName?: string;
   action: string;
@@ -35,12 +36,24 @@ export function redactForAudit(value: unknown): unknown {
 
 export async function recordAudit(db: DB, input: AuditInput): Promise<void> {
   const actorName = input.actorName || (input.actorUserId ? await resolveActorName(db, input.actorUserId) : 'System');
+  // Tenant scope: explicit companyId wins, else derive from the actor, else
+  // the default company (system/unknown-identifier events).
+  let companyId = input.companyId ?? null;
+  if (companyId == null && input.actorUserId) {
+    const row = await db.prepare(`SELECT company_id FROM users WHERE id = ?`).get(input.actorUserId) as { company_id: number } | undefined;
+    companyId = row?.company_id ?? null;
+  }
+  if (companyId == null) {
+    const row = await db.prepare(`SELECT id FROM companies ORDER BY id ASC LIMIT 1`).get() as { id: number } | undefined;
+    companyId = row?.id ?? 0;
+  }
   await db.prepare(
     `INSERT INTO audit_logs (
-      actor_user_id, actor_name, action, entity_type, entity_id,
+      company_id, actor_user_id, actor_name, action, entity_type, entity_id,
       details, previous_value_json, new_value_json, reason, ip_address, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
+    companyId,
     input.actorUserId ?? null,
     actorName,
     input.action,

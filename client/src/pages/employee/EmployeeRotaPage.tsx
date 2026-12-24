@@ -113,7 +113,7 @@ export function EmployeeRotaPage() {
       <AlertBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
 
       {/* Month & Year Navigation */}
-      <div className="bg-white rounded-xl border border-slate-200 p-3 mb-5 flex flex-wrap items-center gap-2">
+      <div className="card p-3 mb-5 flex flex-wrap items-center gap-2">
         <button type="button" onClick={() => month === 0 ? (setMonth(11), setYear(year - 1)) : setMonth(month - 1)} className="p-1.5 rounded border border-slate-300"><ChevronLeft className="w-4 h-4" /></button>
         <select value={month} onChange={(e) => setMonth(Number(e.target.value))} className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold bg-white">
           {Array.from({ length: 12 }, (_, i) => <option key={i} value={i}>{new Date(2025, i, 1).toLocaleString('en', { month: 'long' })}</option>)}
@@ -125,7 +125,7 @@ export function EmployeeRotaPage() {
 
       {loading ? <LoadingSpinner /> : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
+          <div className="card p-4 shadow-xs">
             <h3 className="text-sm font-semibold text-slate-900 mb-3">Assigned Shifts & Holidays</h3>
             {shifts.length === 0 && holidays.length === 0 ? <EmptyState title="No shifts scheduled for this month" /> : (
               <div className="divide-y divide-slate-100 text-xs">
@@ -152,7 +152,7 @@ export function EmployeeRotaPage() {
           </div>
 
           <div className="space-y-4">
-            <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
+            <div className="card p-4 shadow-xs">
               <h3 className="text-sm font-semibold text-slate-900 mb-2">My Shift Swap Requests</h3>
               {swaps.length === 0 ? <p className="text-xs text-slate-500">No swap requests.</p> : (
                 <div className="divide-y divide-slate-100 text-xs">
@@ -166,7 +166,7 @@ export function EmployeeRotaPage() {
               )}
             </div>
 
-            <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
+            <div className="card p-4 shadow-xs">
               <h3 className="text-sm font-semibold text-slate-900 mb-2">My Availability Submissions</h3>
               {availability.length === 0 ? <p className="text-xs text-slate-500">No availability submitted.</p> : (
                 <div className="divide-y divide-slate-100 text-xs">

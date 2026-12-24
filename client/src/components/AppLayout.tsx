@@ -1,32 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
-  LayoutDashboard,
-  Users,
-  UserPlus,
-  Clock,
-  KeyRound,
-  CalendarDays,
-  FileSpreadsheet,
-  CalendarOff,
-  CheckSquare,
-  FolderLock,
-  Receipt,
-  Bell,
-  LifeBuoy,
-  BarChart3,
-  ShieldCheck,
-  History,
-  Settings,
-  User,
-  LogOut,
-  Menu,
-  X,
-  Lock,
-  ArrowLeftRight,
-  Search,
-  Inbox,
-  FileUp,
+  LayoutDashboard, Users, UserPlus, Clock, KeyRound, CalendarDays, FileSpreadsheet,
+  CalendarOff, CheckSquare, FolderLock, Receipt, Bell, LifeBuoy, BarChart3, ShieldCheck,
+  History, Settings, User, LogOut, Menu, X, Lock, Search, Inbox, FileUp, Building2,
+  CreditCard, ChevronDown, CircleUserRound,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch, companyInitials } from '../api/client';
@@ -38,16 +16,43 @@ interface NavItem {
   icon: React.ComponentType<{ className?: string }>;
   badge?: number;
 }
+interface NavSection { label: string; items: NavItem[] }
 
-export function AppLayout({
-  portal,
-  children,
-}: {
-  portal: 'admin' | 'employee';
-  children: React.ReactNode;
-}) {
-  const { user, publicSettings, unreadNotifications, logout, isAdminPortalUser, refreshUser } = useAuth();
+const PAGE_TITLES: Array<[RegExp, string]> = [
+  [/^\/dashboard/, 'Dashboard'],
+  [/^\/people\/\d+/, 'Employee record'],
+  [/^\/people/, 'People'],
+  [/^\/hiring/, 'Hiring'],
+  [/^\/approvals/, 'Approvals'],
+  [/^\/import/, 'Import history'],
+  [/^\/attendance/, 'Attendance'],
+  [/^\/calendar/, 'Calendar & rota'],
+  [/^\/timesheets/, 'Timesheets'],
+  [/^\/leave/, 'Leave & holidays'],
+  [/^\/tasks/, 'Tasks'],
+  [/^\/documents/, 'Documents'],
+  [/^\/payslips/, 'Payslips'],
+  [/^\/notifications/, 'Notifications'],
+  [/^\/support/, 'Support'],
+  [/^\/reports/, 'Reports'],
+  [/^\/verification/, 'Verification'],
+  [/^\/audit-logs/, 'Audit log'],
+  [/^\/login-activity/, 'Login activity'],
+  [/^\/settings/, 'Settings'],
+  [/^\/billing/, 'Company & billing'],
+  [/^\/my\/?$/, 'My space'],
+  [/^\/my\//, 'My space'],
+];
+
+/**
+ * One app, one shell. What you see depends on your role — there is no
+ * Admin/Employee portal switching. Managers and admins also get a
+ * "My space" section for their own attendance, leave, payslips and documents.
+ */
+export function AppLayout({ children }: { children: React.ReactNode }) {
+  const { user, publicSettings, unreadNotifications, logout, canManagePeople, isOwnerOrAdmin, refreshUser } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
   const [pwModal, setPwModal] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -56,51 +61,118 @@ export function AppLayout({
   const [globalSearch, setGlobalSearch] = useState('');
   const [searchResults, setSearchResults] = useState<Array<{ type: string; id: number; title: string; subtitle: string; url: string }>>([]);
   const [searchOpen, setSearchOpen] = useState(false);
+  const profileRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
   const location = useLocation();
 
-  const adminNav: NavItem[] = [
-    { to: '/admin/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { to: '/admin/employees', label: 'Employees', icon: Users },
-    { to: '/admin/hiring', label: 'Hiring & Onboarding', icon: UserPlus },
-    { to: '/admin/approvals', label: 'Approvals Centre', icon: Inbox },
-    ...(user?.roleName === 'admin' ? [{ to: '/admin/import', label: 'Import History Data', icon: FileUp }] : []),
-    { to: '/admin/attendance', label: 'Attendance', icon: Clock },
-    { to: '/admin/login-activity', label: 'Login Activity', icon: KeyRound },
-    { to: '/admin/calendar', label: 'Calendar & Rota', icon: CalendarDays },
-    { to: '/admin/timesheets', label: 'Timesheets', icon: FileSpreadsheet },
-    { to: '/admin/leave', label: 'Leave & Holidays', icon: CalendarOff },
-    { to: '/admin/tasks', label: 'Tasks', icon: CheckSquare },
-    { to: '/admin/documents', label: 'Documents', icon: FolderLock },
-    { to: '/admin/payslips', label: 'Payslips', icon: Receipt },
-    { to: '/admin/notifications', label: 'Notifications', icon: Bell, badge: unreadNotifications },
-    { to: '/admin/support', label: 'Support', icon: LifeBuoy },
-    { to: '/admin/reports', label: 'Reports', icon: BarChart3 },
-    { to: '/admin/verification', label: 'Verification', icon: ShieldCheck },
-    { to: '/admin/audit-logs', label: 'Audit Logs', icon: History },
-    { to: '/admin/settings', label: 'Settings', icon: Settings },
-  ];
+  const companyName = user?.company?.name || publicSettings.companyName;
+  const plan = user?.company?.plan;
+  const pageTitle = PAGE_TITLES.find(([re]) => re.test(location.pathname))?.[1] || 'Home';
 
-  const employeeNav: NavItem[] = [
-    { to: '/employee/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { to: '/employee/profile', label: 'My Profile', icon: User },
-    { to: '/employee/attendance', label: 'My Attendance', icon: Clock },
-    { to: '/employee/login-activity', label: 'My Login Activity', icon: KeyRound },
-    { to: '/employee/rota', label: 'My Rota', icon: CalendarDays },
-    { to: '/employee/tasks', label: 'My Tasks', icon: CheckSquare },
-    { to: '/employee/leave', label: 'My Leave', icon: CalendarOff },
-    { to: '/employee/documents', label: 'My Documents', icon: FolderLock },
-    { to: '/employee/payslips', label: 'My Payslips', icon: Receipt },
-    { to: '/employee/notifications', label: 'Notifications', icon: Bell, badge: unreadNotifications },
-    { to: '/employee/support', label: 'Support', icon: LifeBuoy },
-  ];
+  const sections: NavSection[] = [];
+  if (canManagePeople) {
+    sections.push({
+      label: 'Overview',
+      items: [
+        { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+        { to: '/approvals', label: 'Approvals', icon: Inbox },
+        { to: '/calendar', label: 'Calendar & rota', icon: CalendarDays },
+      ],
+    });
+    sections.push({
+      label: 'People',
+      items: [
+        { to: '/people', label: 'Employees', icon: Users },
+        { to: '/hiring', label: 'Hiring & onboarding', icon: UserPlus },
+        ...(isOwnerOrAdmin ? [{ to: '/import', label: 'Import history data', icon: FileUp }] : []),
+      ],
+    });
+    sections.push({
+      label: 'Time & work',
+      items: [
+        { to: '/attendance', label: 'Attendance', icon: Clock },
+        { to: '/timesheets', label: 'Timesheets', icon: FileSpreadsheet },
+        { to: '/leave', label: 'Leave & holidays', icon: CalendarOff },
+        { to: '/tasks', label: 'Tasks', icon: CheckSquare },
+        { to: '/documents', label: 'Documents', icon: FolderLock },
+        { to: '/payslips', label: 'Payslips', icon: Receipt },
+      ],
+    });
+  } else {
+    sections.push({
+      label: 'Overview',
+      items: [
+        { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+        { to: '/notifications', label: 'Notifications', icon: Bell, badge: unreadNotifications },
+      ],
+    });
+  }
 
-  const navItems = portal === 'admin' ? adminNav : employeeNav;
+  if (user?.employeeId) {
+    sections.push({
+      label: 'My space',
+      items: [
+        ...(canManagePeople ? [{ to: '/my', label: 'My overview', icon: CircleUserRound }] : []),
+        { to: '/my/profile', label: 'My profile', icon: User },
+        { to: '/my/attendance', label: 'My attendance', icon: Clock },
+        { to: '/my/rota', label: 'My rota', icon: CalendarDays },
+        { to: '/my/tasks', label: 'My tasks', icon: CheckSquare },
+        { to: '/my/leave', label: 'My leave', icon: CalendarOff },
+        { to: '/my/documents', label: 'My documents', icon: FolderLock },
+        { to: '/my/payslips', label: 'My payslips', icon: Receipt },
+        { to: '/my/support', label: 'Ask for help', icon: LifeBuoy },
+      ],
+    });
+  }
+
+  if (canManagePeople) {
+    sections.push({
+      label: 'Company',
+      items: [
+        { to: '/notifications', label: 'Notifications', icon: Bell, badge: unreadNotifications },
+        { to: '/support', label: 'Support inbox', icon: LifeBuoy },
+        { to: '/reports', label: 'Reports', icon: BarChart3 },
+        { to: '/verification', label: 'Verification', icon: ShieldCheck },
+        { to: '/login-activity', label: 'Login activity', icon: KeyRound },
+        { to: '/audit-logs', label: 'Audit log', icon: History },
+        ...(isOwnerOrAdmin
+          ? [
+              { to: '/settings', label: 'Settings', icon: Settings },
+              { to: '/billing', label: 'Company & billing', icon: CreditCard },
+            ]
+          : []),
+      ],
+    });
+  }
 
   const handleLogout = async () => {
+    setProfileOpen(false);
     await logout();
     navigate('/login');
   };
+
+  useEffect(() => {
+    const q = globalSearch.trim();
+    if (q.length < 2) { setSearchResults([]); return; }
+    const t = setTimeout(async () => {
+      try {
+        const res = await apiFetch<{ results: typeof searchResults }>(`/api/search?q=${encodeURIComponent(q)}`);
+        setSearchResults(res.results || []);
+        setSearchOpen(true);
+      } catch { setSearchResults([]); }
+    }, 250);
+    return () => clearTimeout(t);
+  }, [globalSearch]);
+
+  useEffect(() => {
+    const onClick = (e: MouseEvent) => {
+      if (profileRef.current && !profileRef.current.contains(e.target as Node)) setProfileOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { setProfileOpen(false); setSearchOpen(false); } };
+    document.addEventListener('mousedown', onClick);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('mousedown', onClick); document.removeEventListener('keydown', onKey); };
+  }, []);
 
   const handleGlobalSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -108,27 +180,12 @@ export function AppLayout({
     if (!q) return;
     if (searchResults[0]) {
       navigate(searchResults[0].url);
-      setSearchOpen(false);
-      setGlobalSearch('');
-      return;
+    } else {
+      navigate(canManagePeople ? `/people?q=${encodeURIComponent(q)}` : `/my/tasks?q=${encodeURIComponent(q)}`);
     }
-    const base = portal === 'admin' ? '/admin/employees' : '/employee/tasks';
-    navigate(`${base}?q=${encodeURIComponent(q)}`);
     setSearchOpen(false);
+    setGlobalSearch('');
   };
-
-  React.useEffect(() => {
-    const q = globalSearch.trim();
-    if (q.length < 2) { setSearchResults([]); return; }
-    const t = setTimeout(async () => {
-      try {
-        const res = await apiFetch<{ results: Array<{ type: string; id: number; title: string; subtitle: string; url: string }> }>(`/api/search?q=${encodeURIComponent(q)}`);
-        setSearchResults(res.results || []);
-        setSearchOpen(true);
-      } catch { setSearchResults([]); }
-    }, 250);
-    return () => clearTimeout(t);
-  }, [globalSearch]);
 
   const handlePasswordChange = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -149,98 +206,104 @@ export function AppLayout({
     }
   };
 
+  const initials = (user?.fullName || 'U').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+
   const SidebarContent = () => (
-    <div className="flex flex-col h-full bg-slate-900 text-slate-100">
-      <div className="px-4 py-4 border-b border-slate-800 flex items-center justify-between">
-        <div className="flex items-center gap-2.5 min-w-0">
+    <div className="flex flex-col h-full bg-[#0a1120] text-slate-200">
+      <div className="px-4 pt-5 pb-4 flex items-center justify-between gap-2">
+        <button type="button" onClick={() => { setMobileOpen(false); navigate('/dashboard'); }} className="flex items-center gap-3 min-w-0 text-left cursor-pointer">
           {publicSettings.hasLogo ? (
-            <img src="/api/admin/logo" alt="Logo" className="w-8 h-8 rounded-lg object-cover bg-white" />
+            <img src="/api/admin/logo" alt="" className="w-10 h-10 rounded-xl object-cover bg-white shrink-0" />
           ) : (
-            <div className="w-8 h-8 rounded-lg bg-brand flex items-center justify-center font-bold text-sm text-white shrink-0" aria-hidden="true">
-              {companyInitials(publicSettings.companyName)}
-            </div>
+            <span className="w-10 h-10 rounded-xl bg-brand flex items-center justify-center font-bold text-white shrink-0" aria-hidden="true">
+              {companyInitials(companyName)}
+            </span>
           )}
-          <div className="min-w-0">
-            <div className="text-sm font-semibold text-white truncate">{publicSettings.companyName}</div>
-            <div className="text-[11px] text-slate-400 uppercase tracking-wider">
-              {portal === 'admin' ? 'Admin Portal' : 'Employee Portal'}
-            </div>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={() => setMobileOpen(false)}
-          aria-label="Close menu"
-          className="lg:hidden p-2 -m-1 text-slate-400 hover:text-white"
-        >
+          <span className="min-w-0">
+            <span className="block text-[15px] font-bold text-white truncate leading-tight">{companyName}</span>
+            <span className="block text-[11px] text-slate-400 truncate">
+              People workspace{plan ? ` · ${plan} plan` : ''}
+            </span>
+          </span>
+        </button>
+        <button type="button" onClick={() => setMobileOpen(false)} aria-label="Close menu" className="lg:hidden p-2 -m-1 text-slate-400 hover:text-white">
           <X className="w-5 h-5" />
         </button>
       </div>
 
-      <nav aria-label={portal === 'admin' ? 'Admin' : 'Employee'} className="flex-1 overflow-y-auto px-2.5 py-3 space-y-0.5">
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          return (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              onClick={() => setMobileOpen(false)}
-              className={({ isActive }) =>
-                `flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium transition ${
-                  isActive
-                    ? 'bg-brand text-white shadow-xs'
-                    : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-                }`
-              }
-            >
-              <span className="flex items-center gap-2.5 truncate">
-                <Icon className="w-4 h-4 shrink-0" />
-                <span className="truncate">{item.label}</span>
-              </span>
-              {item.badge !== undefined && item.badge > 0 && (
-                <span className="ml-2 px-1.5 py-0.5 text-[11px] font-semibold rounded-full bg-rose-500 text-white">
-                  {item.badge}
-                </span>
-              )}
-            </NavLink>
-          );
-        })}
+      <nav aria-label="Main" className="flex-1 overflow-y-auto px-3 pb-4">
+        {sections.map((section) => (
+          <div key={section.label}>
+            <div className="nav-section-label">{section.label}</div>
+            <div className="space-y-0.5">
+              {section.items.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    end={item.to === '/my' || item.to === '/dashboard'}
+                    onClick={() => setMobileOpen(false)}
+                    className={({ isActive }) =>
+                      `flex items-center justify-between px-3 py-2 rounded-[10px] text-sm font-medium transition ${
+                        isActive ? 'bg-brand text-white shadow-[0_6px_16px_-6px_rgba(0,0,0,0.6)]' : 'text-slate-300 hover:bg-white/[0.07] hover:text-white'
+                      }`
+                    }
+                  >
+                    <span className="flex items-center gap-2.5 truncate">
+                      <Icon className="w-[18px] h-[18px] shrink-0 opacity-90" />
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    {item.badge !== undefined && item.badge > 0 && (
+                      <span className="ml-2 px-1.5 py-0.5 text-[11px] font-bold rounded-full bg-rose-500 text-white">{item.badge}</span>
+                    )}
+                  </NavLink>
+                );
+              })}
+            </div>
+          </div>
+        ))}
       </nav>
 
-      <div className="p-3 border-t border-slate-800 space-y-2">
-        {isAdminPortalUser && user?.employeeId && (
-          <button
-            type="button"
-            onClick={() => {
-              setMobileOpen(false);
-              navigate(portal === 'admin' ? '/employee/dashboard' : '/admin/dashboard');
-            }}
-            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 transition"
-          >
-            <ArrowLeftRight className="w-3.5 h-3.5" />
-            {portal === 'admin' ? 'Switch to Employee Portal' : 'Switch to Admin Portal'}
-          </button>
-        )}
-        <div className="px-2 py-1 text-xs text-slate-400 truncate">
-          Signed in as <span className="text-slate-200 font-medium">{user?.fullName}</span>
+      <div className="p-3 border-t border-white/10">
+        <div className="flex items-center gap-2.5 px-2 py-1">
+          <span className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center text-xs font-bold text-white shrink-0" aria-hidden="true">{initials}</span>
+          <span className="min-w-0">
+            <span className="block text-[13px] font-semibold text-white truncate leading-tight">{user?.fullName}</span>
+            <span className="block text-[11px] text-slate-400 truncate">{user?.roleDisplayName}</span>
+          </span>
         </div>
       </div>
     </div>
   );
 
+  const mobileNav: NavItem[] = canManagePeople
+    ? [
+        { to: '/dashboard', label: 'Home', icon: LayoutDashboard },
+        { to: '/approvals', label: 'Approvals', icon: Inbox },
+        { to: '/people', label: 'People', icon: Users },
+        { to: '/my/attendance', label: 'Clock', icon: Clock },
+        { to: '/notifications', label: 'Alerts', icon: Bell, badge: unreadNotifications },
+      ]
+    : [
+        { to: '/dashboard', label: 'Home', icon: LayoutDashboard },
+        { to: '/my/attendance', label: 'Clock', icon: Clock },
+        { to: '/my/rota', label: 'Rota', icon: CalendarDays },
+        { to: '/my/tasks', label: 'Tasks', icon: CheckSquare },
+        { to: '/notifications', label: 'Alerts', icon: Bell, badge: unreadNotifications },
+      ];
+
   return (
-    <div className="min-h-screen flex bg-slate-50">
+    <div className="min-h-screen flex bg-[#f6f7f9]">
       <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:z-[60] focus:bg-white focus:px-4 focus:py-2 focus:rounded-lg focus:shadow-lg text-sm font-medium">
         Skip to main content
       </a>
-      {/* Desktop Sidebar */}
-      <aside className="hidden lg:block w-64 shrink-0 border-r border-slate-200 sticky top-0 h-screen">
+      <aside className="hidden lg:block w-[264px] shrink-0 sticky top-0 h-screen">
         <SidebarContent />
       </aside>
 
-      {/* Mobile Drawer */}
       {mobileOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex">
+        <div className="fixed inset-0 z-50 lg:hidden flex" role="dialog" aria-label="Menu">
           <div className="w-72 max-w-[85vw] h-full shadow-2xl">
             <SidebarContent />
           </div>
@@ -248,177 +311,164 @@ export function AppLayout({
         </div>
       )}
 
-      {/* Main Column */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="sticky top-0 z-30 bg-white border-b border-slate-200 px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
+        <header className="sticky top-0 z-30 bg-white/85 backdrop-blur border-b border-slate-200/80 px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={() => setMobileOpen(true)}
-              className="lg:hidden p-2 -ml-2 rounded-lg text-slate-600 hover:bg-slate-100"
-              aria-label="Open menu"
-            >
+            <button type="button" onClick={() => setMobileOpen(true)} className="lg:hidden p-2 -ml-2 rounded-lg text-slate-600 hover:bg-slate-100" aria-label="Open menu">
               <Menu className="w-5 h-5" />
             </button>
-            <div className="hidden sm:flex items-center gap-2 text-xs text-slate-500">
-              <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-medium">
-                {publicSettings.timezone}
-              </span>
-              <span className="capitalize">{user?.roleDisplayName}</span>
+            <div className="min-w-0">
+              <div className="text-[15px] font-bold text-slate-900 truncate leading-tight">{pageTitle}</div>
+              <div className="hidden sm:flex items-center gap-1.5 text-xs text-slate-500 truncate">
+                <Building2 className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{companyName}</span>
+                <span aria-hidden="true">·</span>
+                <span>{publicSettings.timezone}</span>
+              </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3">
-            <form onSubmit={handleGlobalSearch} className="hidden md:flex items-center relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-2.5" />
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <form onSubmit={handleGlobalSearch} className="hidden md:flex items-center relative" role="search">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 pointer-events-none" />
               <input
                 value={globalSearch}
                 onChange={(e) => setGlobalSearch(e.target.value)}
                 onFocus={() => searchResults.length > 0 && setSearchOpen(true)}
                 onBlur={() => setTimeout(() => setSearchOpen(false), 150)}
-                aria-label="Search employees, documents and tasks"
-                placeholder="Search employees, docs, tasks..."
-                className="w-56 lg:w-72 pl-8 pr-3 py-1.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                aria-label="Search people, documents and tasks"
+                placeholder="Search people, documents, tasks…"
+                className="w-60 xl:w-80 pl-9 pr-3 py-2 bg-slate-100/80 border border-transparent rounded-xl text-sm focus:bg-white"
               />
               {searchOpen && searchResults.length > 0 && (
-                <div className="absolute top-full mt-1 left-0 right-0 bg-white border border-slate-200 rounded-xl shadow-lg z-50 overflow-hidden">
+                <div className="absolute top-full mt-2 left-0 right-0 bg-white border border-slate-200 rounded-2xl shadow-[0_16px_40px_-12px_rgba(16,24,40,0.3)] z-50 overflow-hidden py-1">
                   {searchResults.map((r) => (
                     <button
                       key={`${r.type}-${r.id}-${r.url}`}
                       type="button"
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => { navigate(r.url); setSearchOpen(false); setGlobalSearch(''); }}
-                      className="w-full text-left px-3 py-2 hover:bg-slate-50 border-b last:border-b-0 border-slate-100 cursor-pointer"
+                      className="w-full text-left px-4 py-2.5 hover:bg-slate-50 cursor-pointer"
                     >
-                      <div className="text-xs font-semibold text-slate-900 truncate">{r.title}</div>
-                      <div className="text-[11px] text-slate-500 truncate">{r.type} • {r.subtitle}</div>
+                      <span className="block text-sm font-semibold text-slate-900 truncate">{r.title}</span>
+                      <span className="block text-xs text-slate-500 truncate capitalize">{r.type} · {r.subtitle}</span>
                     </button>
                   ))}
                 </div>
               )}
             </form>
+
             <button
               type="button"
-              onClick={() => navigate(portal === 'admin' ? '/admin/notifications' : '/employee/notifications')}
-              className="relative p-2 rounded-lg text-slate-600 hover:bg-slate-100 cursor-pointer"
+              onClick={() => navigate('/notifications')}
+              className="relative p-2.5 rounded-xl text-slate-600 hover:bg-slate-100 cursor-pointer"
               aria-label={unreadNotifications > 0 ? `Notifications, ${unreadNotifications} unread` : 'Notifications'}
               title="Notifications"
             >
               <Bell className="w-5 h-5" />
               {unreadNotifications > 0 && (
-                <span className="absolute top-1 right-1 w-4 h-4 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center">
+                <span className="absolute top-1 right-1 min-w-4 h-4 px-0.5 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center">
                   {unreadNotifications > 9 ? '9+' : unreadNotifications}
                 </span>
               )}
             </button>
 
-            <button
-              type="button"
-              onClick={() => setPwModal(true)}
-              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100 cursor-pointer"
-            >
-              <Lock className="w-3.5 h-3.5" />
-              Password
-            </button>
-
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 hover:bg-rose-50 hover:text-rose-700 text-slate-700 transition cursor-pointer"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>Logout</span>
-            </button>
+            <div className="relative" ref={profileRef}>
+              <button
+                type="button"
+                onClick={() => setProfileOpen((v) => !v)}
+                aria-haspopup="menu"
+                aria-expanded={profileOpen}
+                className="flex items-center gap-2 pl-1 pr-2 py-1 rounded-xl hover:bg-slate-100 cursor-pointer"
+              >
+                <span className="w-8 h-8 rounded-full bg-brand text-white flex items-center justify-center text-xs font-bold" aria-hidden="true">{initials}</span>
+                <span className="hidden sm:block text-left">
+                  <span className="block text-[13px] font-semibold text-slate-900 leading-tight max-w-[140px] truncate">{user?.fullName}</span>
+                  <span className="block text-[11px] text-slate-500 leading-tight">{user?.roleDisplayName}</span>
+                </span>
+                <ChevronDown className="w-4 h-4 text-slate-400" />
+              </button>
+              {profileOpen && (
+                <div role="menu" className="absolute right-0 top-full mt-2 w-60 bg-white border border-slate-200 rounded-2xl shadow-[0_16px_40px_-12px_rgba(16,24,40,0.3)] z-50 py-2 overflow-hidden">
+                  <div className="px-4 py-2 border-b border-slate-100">
+                    <div className="text-sm font-semibold text-slate-900 truncate">{user?.fullName}</div>
+                    <div className="text-xs text-slate-500 truncate">{user?.email}</div>
+                  </div>
+                  {user?.employeeId && (
+                    <button type="button" role="menuitem" onClick={() => { setProfileOpen(false); navigate('/my/profile'); }} className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50 cursor-pointer">
+                      <User className="w-4 h-4 text-slate-400" /> My profile
+                    </button>
+                  )}
+                  {isOwnerOrAdmin && (
+                    <button type="button" role="menuitem" onClick={() => { setProfileOpen(false); navigate('/billing'); }} className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50 cursor-pointer">
+                      <CreditCard className="w-4 h-4 text-slate-400" /> Company & billing
+                    </button>
+                  )}
+                  <button type="button" role="menuitem" onClick={() => { setProfileOpen(false); setPwModal(true); }} className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50 cursor-pointer">
+                    <Lock className="w-4 h-4 text-slate-400" /> Change password
+                  </button>
+                  <button type="button" role="menuitem" onClick={handleLogout} className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm text-rose-700 hover:bg-rose-50 cursor-pointer">
+                    <LogOut className="w-4 h-4" /> Sign out
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </header>
 
         {user?.mustChangePassword && (
-          <div className="bg-amber-50 border-b border-amber-200 px-4 sm:px-6 py-2.5 flex items-center justify-between text-xs text-amber-800">
-            <span>Your account uses an administrator-assigned initial password. Please update your password.</span>
-            <button
-              type="button"
-              onClick={() => setPwModal(true)}
-              className="font-semibold underline ml-3 shrink-0"
-            >
-              Change Password
+          <div className="bg-amber-50 border-b border-amber-200 px-4 sm:px-6 py-2.5 flex items-center justify-between text-[13px] text-amber-900">
+            <span>Please set your own password to keep your account secure.</span>
+            <button type="button" onClick={() => setPwModal(true)} className="font-semibold underline ml-3 shrink-0 cursor-pointer">
+              Change password
             </button>
           </div>
         )}
 
-        <main id="main-content" className="flex-1 p-4 sm:p-6 pb-20 lg:pb-8 max-w-[1440px] w-full mx-auto">
+        <main id="main-content" className="flex-1 p-4 sm:p-6 lg:p-8 pb-24 lg:pb-10 max-w-[1400px] w-full mx-auto">
           {children}
         </main>
 
-        {/* Mobile quick bottom navigation for Employee portal */}
-        {portal === 'employee' && (
-          <nav className="lg:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 flex justify-around py-1.5 z-30">
-            {[
-              { to: '/employee/dashboard', label: 'Home', icon: LayoutDashboard },
-              { to: '/employee/attendance', label: 'Clock', icon: Clock },
-              { to: '/employee/rota', label: 'Rota', icon: CalendarDays },
-              { to: '/employee/tasks', label: 'Tasks', icon: CheckSquare },
-              { to: '/employee/notifications', label: 'Alerts', icon: Bell },
-            ].map((item) => {
-              const Icon = item.icon;
-              const active = location.pathname === item.to;
-              return (
-                <button
-                  key={item.to}
-                  type="button"
-                  onClick={() => navigate(item.to)}
-                  aria-current={active ? 'page' : undefined}
-                  className={`flex flex-col items-center px-3 py-1.5 text-[11px] font-medium rounded-lg ${
-                    active ? 'text-brand' : 'text-slate-500'
-                  }`}
-                >
-                  <Icon className="w-4 h-4 mb-0.5" />
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
-          </nav>
-        )}
+        <nav aria-label="Quick" className="lg:hidden fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur border-t border-slate-200 flex justify-around py-1.5 z-30 pb-[max(0.375rem,env(safe-area-inset-bottom))]">
+          {mobileNav.map((item) => {
+            const Icon = item.icon;
+            const active = location.pathname === item.to;
+            return (
+              <button
+                key={item.to}
+                type="button"
+                onClick={() => navigate(item.to)}
+                aria-current={active ? 'page' : undefined}
+                className={`relative flex flex-col items-center px-3 py-1.5 text-[11px] font-semibold rounded-xl cursor-pointer ${active ? 'text-brand' : 'text-slate-500'}`}
+              >
+                <Icon className="w-5 h-5 mb-0.5" />
+                <span>{item.label}</span>
+                {item.badge !== undefined && item.badge > 0 && (
+                  <span className="absolute top-0.5 right-2 min-w-4 h-4 px-0.5 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center">
+                    {item.badge > 9 ? '9+' : item.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
       </div>
 
-      <Modal open={pwModal} onClose={() => setPwModal(false)} title="Change Password">
+      <Modal open={pwModal} onClose={() => setPwModal(false)} title="Change password">
         <AlertBanner type="error" message={pwError} onDismiss={() => setPwError(null)} />
         <AlertBanner type="success" message={pwSuccess} />
         <form onSubmit={handlePasswordChange} className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Current Password</label>
-            <input
-              type="password"
-              required
-              value={currentPassword}
-              onChange={(e) => setCurrentPassword(e.target.value)}
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
-            />
+            <label htmlFor="current-password" className="label">Current password</label>
+            <input id="current-password" type="password" required autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} className="input" />
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">New Password (min 8 chars)</label>
-            <input
-              type="password"
-              required
-              minLength={8}
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
-            />
+            <label htmlFor="new-password" className="label">New password (at least 8 characters)</label>
+            <input id="new-password" type="password" required minLength={8} autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className="input" />
           </div>
-          <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setPwModal(false)}
-              className="px-4 py-2 rounded-lg text-sm border border-slate-300 text-slate-700 hover:bg-slate-50"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="px-4 py-2 rounded-lg text-sm font-medium bg-blue-600 text-white hover:bg-blue-700"
-            >
-              Update Password
-            </button>
+          <div className="flex justify-end gap-2 pt-1">
+            <button type="button" onClick={() => setPwModal(false)} className="btn-secondary">Cancel</button>
+            <button type="submit" className="btn-primary">Update password</button>
           </div>
         </form>
       </Modal>

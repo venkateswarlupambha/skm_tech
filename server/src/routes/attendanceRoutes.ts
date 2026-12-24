@@ -9,6 +9,7 @@ import {
   timeStringToMinutes,
 } from '../config/timezone.js';
 import {
+  canAccessEmployee,
   getManagedEmployeeScope,
   requireAdmin,
   requireAuth,
@@ -21,6 +22,7 @@ import { notifyAdmins, notifyUser } from '../services/notificationService.js';
 
 async function computeShiftVariances(
   db: DB,
+  companyId: number,
   employeeId: number,
   attendanceDate: string,
   clockInIso: string | null,
@@ -30,10 +32,10 @@ async function computeShiftVariances(
   const shift = await db
         .prepare(
       `SELECT id, shift_date, start_time, end_time FROM shift_assignments
-       WHERE employee_id = ? AND shift_date = ? AND status != 'cancelled'
+       WHERE company_id = ? AND employee_id = ? AND shift_date = ? AND status != 'cancelled'
        ORDER BY start_time ASC LIMIT 1`
     )
-    .get(employeeId, attendanceDate) as
+    .get(companyId, employeeId, attendanceDate) as
     | { id: number; shift_date: string; start_time: string; end_time: string }
     | undefined;
 
@@ -41,8 +43,8 @@ async function computeShiftVariances(
     return { shiftId: null, lateMinutes: 0, earlyDepartureMinutes: 0 };
   }
 
-  const graceLate = Number(await getSetting(db, 'attendance_grace_minutes', 10));
-  const graceEarly = Number(await getSetting(db, 'early_departure_grace_minutes', 10));
+  const graceLate = Number(await getSetting(db, 'attendance_grace_minutes', 10, companyId));
+  const graceEarly = Number(await getSetting(db, 'early_departure_grace_minutes', 10, companyId));
 
   let lateMinutes = 0;
   let earlyDepartureMinutes = 0;
@@ -86,8 +88,8 @@ export function createAttendanceRoutes(db: DB): Router {
       return;
     }
     const { startDate, endDate, month, year } = req.query;
-    const conditions = ['ar.employee_id = ?'];
-    const params: (string | number)[] = [auth.employeeId];
+    const conditions = ['ar.company_id = ?', 'ar.employee_id = ?'];
+    const params: (string | number)[] = [auth.companyId, auth.employeeId];
 
     if (startDate && typeof startDate === 'string') {
       conditions.push('ar.attendance_date >= ?');
@@ -133,8 +135,8 @@ export function createAttendanceRoutes(db: DB): Router {
     const enriched = records.map((r) => ({ ...r, breaks: breaksMap.get(r.id) || [] }));
 
     const corrections = await db
-        .prepare(`SELECT * FROM attendance_corrections WHERE employee_id = ? ORDER BY created_at DESC LIMIT 50`)
-      .all(auth.employeeId);
+        .prepare(`SELECT * FROM attendance_corrections WHERE company_id = ? AND employee_id = ? ORDER BY created_at DESC LIMIT 50`)
+      .all(auth.companyId, auth.employeeId);
 
     const openRecord = await db
         .prepare(
@@ -150,7 +152,7 @@ export function createAttendanceRoutes(db: DB): Router {
       : null;
 
     res.json({
-      timezone: await getCompanyTimezone(db),
+      timezone: await getCompanyTimezone(db, auth.companyId),
       records: enriched,
       corrections,
       openRecord: openRecord || null,
@@ -166,7 +168,7 @@ export function createAttendanceRoutes(db: DB): Router {
         res.status(400).json({ error: 'Employee profile required to clock in' });
         return;
       }
-      const tz = await getCompanyTimezone(db);
+      const tz = await getCompanyTimezone(db, req.auth!.companyId);
       const now = nowIso();
       const today = getDateInTimezone(now, tz);
 
@@ -210,17 +212,17 @@ export function createAttendanceRoutes(db: DB): Router {
       }
 
       const notes = typeof req.body?.notes === 'string' ? req.body.notes.slice(0, 500) : '';
-      const { shiftId, lateMinutes } = await computeShiftVariances(db, auth.employeeId, today, now, null, tz);
+      const { shiftId, lateMinutes } = await computeShiftVariances(db, auth.companyId, auth.employeeId, today, now, null, tz);
       const status = lateMinutes > 0 ? 'late' : 'clocked_in';
 
       const r = await db
         .prepare(
           `INSERT INTO attendance_records (
-            employee_id, attendance_date, shift_assignment_id, clock_in_at, status,
+            company_id, employee_id, attendance_date, shift_assignment_id, clock_in_at, status,
             late_minutes, timezone, record_source, notes, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, 'web_portal', ?, ?, ?)`
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'web_portal', ?, ?, ?)`
         )
-        .run(auth.employeeId, today, shiftId, now, status, lateMinutes, tz, notes, now, now);
+        .run(auth.companyId, auth.employeeId, today, shiftId, now, status, lateMinutes, tz, notes, now, now);
 
       await recordAudit(db, {
         actorUserId: auth.userId,
@@ -273,10 +275,10 @@ export function createAttendanceRoutes(db: DB): Router {
       const bRes = await withTransaction(db, async () => {
         const resInsert = await db
         .prepare(
-            `INSERT INTO attendance_breaks (attendance_id, employee_id, break_start_at, break_type, created_at)
-             VALUES (?, ?, ?, ?, ?)`
+            `INSERT INTO attendance_breaks (company_id, attendance_id, employee_id, break_start_at, break_type, created_at)
+             VALUES (?, ?, ?, ?, ?, ?)`
           )
-          .run(openRecord.id, auth.employeeId, now, breakType, now);
+          .run(auth.companyId, openRecord.id, auth.employeeId, now, breakType, now);
         await db.prepare(`UPDATE attendance_records SET status = 'on_break', updated_at = ? WHERE id = ?`).run(
           now,
           openRecord.id
@@ -395,6 +397,7 @@ export function createAttendanceRoutes(db: DB): Router {
       const netWorkMinutes = Math.max(0, grossMinutes - totalBreak);
       const { earlyDepartureMinutes } = await computeShiftVariances(
         db,
+        auth.companyId,
         auth.employeeId,
         openRecord.attendance_date,
         openRecord.clock_in_at,
@@ -467,12 +470,13 @@ export function createAttendanceRoutes(db: DB): Router {
       const r = await db
         .prepare(
           `INSERT INTO attendance_corrections (
-            attendance_id, employee_id, attendance_date, requested_by_user_id,
+            company_id, attendance_id, employee_id, attendance_date, requested_by_user_id,
             original_clock_in, original_clock_out, proposed_clock_in, proposed_clock_out,
             proposed_break_minutes, reason, status, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`
         )
         .run(
+          auth.companyId,
           data.attendanceId ?? null,
           auth.employeeId,
           data.attendanceDate,
@@ -491,7 +495,7 @@ export function createAttendanceRoutes(db: DB): Router {
         title: 'Attendance Correction Request',
         message: `${auth.fullName} requested an attendance correction for ${data.attendanceDate}.`,
         linkUrl: '/admin/attendance',
-      });
+      }, auth.companyId);
 
       await recordAudit(db, {
         actorUserId: auth.userId,
@@ -515,8 +519,8 @@ export function createAttendanceRoutes(db: DB): Router {
     const scope = await getManagedEmployeeScope(db, auth);
     const { employeeId, departmentId, date, startDate, endDate, month, year, status } = req.query;
 
-    const conditions = ['1=1'];
-    const params: (string | number)[] = [];
+    const conditions = ['ar.company_id = ?'];
+    const params: (string | number)[] = [auth.companyId];
 
     if (scope) {
       conditions.push(`ar.employee_id IN (${scope.length ? scope.join(',') : -1})`);
@@ -558,10 +562,10 @@ export function createAttendanceRoutes(db: DB): Router {
         `SELECT ar.*, e.full_name AS employee_name, e.employee_code, d.name AS department_name,
                 st.name AS shift_type_name
          FROM attendance_records ar
-         JOIN employees e ON e.id = ar.employee_id
-         LEFT JOIN departments d ON d.id = e.department_id
-         LEFT JOIN shift_assignments sa ON sa.id = ar.shift_assignment_id
-         LEFT JOIN shift_types st ON st.id = sa.shift_type_id
+         JOIN employees e ON e.id = ar.employee_id AND e.company_id = ar.company_id
+         LEFT JOIN departments d ON d.id = e.department_id AND d.company_id = ar.company_id
+         LEFT JOIN shift_assignments sa ON sa.id = ar.shift_assignment_id AND sa.company_id = ar.company_id
+         LEFT JOIN shift_types st ON st.id = sa.shift_type_id AND st.company_id = ar.company_id
          WHERE ${conditions.join(' AND ')}
          ORDER BY ar.attendance_date DESC, ar.id DESC
          LIMIT 500`
@@ -572,13 +576,13 @@ export function createAttendanceRoutes(db: DB): Router {
         .prepare(
         `SELECT ac.*, e.full_name AS employee_name, e.employee_code
          FROM attendance_corrections ac
-         JOIN employees e ON e.id = ac.employee_id
-         ${scope ? `WHERE ac.employee_id IN (${scope.length ? scope.join(',') : -1})` : ''}
+         JOIN employees e ON e.id = ac.employee_id AND e.company_id = ac.company_id
+         WHERE ac.company_id = ? ${scope ? `AND ac.employee_id IN (${scope.length ? scope.join(',') : -1})` : ''}
          ORDER BY ac.created_at DESC LIMIT 200`
       )
-      .all();
+      .all(auth.companyId);
 
-    res.json({ timezone: await getCompanyTimezone(db), records, corrections });
+    res.json({ timezone: await getCompanyTimezone(db, auth.companyId), records, corrections });
   });
 
   // Admin: add missing attendance record
@@ -596,7 +600,10 @@ export function createAttendanceRoutes(db: DB): Router {
         notes: z.string().max(1000).optional().default(''),
       });
       const data = schema.parse(req.body);
-      const tz = await getCompanyTimezone(db);
+      if (!(await canAccessEmployee(db, req.auth!, data.employeeId))) {
+        res.status(400).json({ error: 'Employee not found in your company' }); return;
+      }
+      const tz = await getCompanyTimezone(db, req.auth!.companyId);
       const now = nowIso();
       const clockInIso = data.clockInAt.includes('T')
         ? data.clockInAt
@@ -611,6 +618,7 @@ export function createAttendanceRoutes(db: DB): Router {
       const net = clockOutIso ? Math.max(0, gross - data.totalBreakMinutes) : 0;
       const { shiftId, lateMinutes, earlyDepartureMinutes } = await computeShiftVariances(
         db,
+        req.auth!.companyId,
         data.employeeId,
         data.attendanceDate,
         clockInIso,
@@ -622,12 +630,13 @@ export function createAttendanceRoutes(db: DB): Router {
       const r = await db
         .prepare(
           `INSERT INTO attendance_records (
-            employee_id, attendance_date, shift_assignment_id, clock_in_at, clock_out_at,
+            company_id, employee_id, attendance_date, shift_assignment_id, clock_in_at, clock_out_at,
             status, late_minutes, early_departure_minutes, total_work_minutes, total_break_minutes,
             timezone, record_source, notes, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'admin_manual', ?, ?, ?)`
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'admin_manual', ?, ?, ?)`
         )
         .run(
+          req.auth!.companyId,
           data.employeeId,
           data.attendanceDate,
           shiftId,
@@ -664,7 +673,7 @@ export function createAttendanceRoutes(db: DB): Router {
   router.put('/:id', requireAuth, requireStrictAdmin, requirePermission('attendance', 'edit'), async (req, res, next) => {
     try {
       const id = Number(req.params.id);
-      const existing = await db.prepare(`SELECT * FROM attendance_records WHERE id = ?`).get(id) as
+      const existing = await db.prepare(`SELECT * FROM attendance_records WHERE id = ? AND company_id = ?`).get(id, req.auth!.companyId) as
         | (Record<string, unknown> & {
             employee_id: number;
             attendance_date: string;
@@ -691,7 +700,7 @@ export function createAttendanceRoutes(db: DB): Router {
       });
       const data = schema.parse(req.body);
       const now = nowIso();
-      const tz = existing.timezone || await getCompanyTimezone(db);
+      const tz = existing.timezone || await getCompanyTimezone(db, req.auth!.companyId);
 
       const newClockIn = data.clockInAt !== undefined ? data.clockInAt : existing.clock_in_at;
       const newClockOut = data.clockOutAt !== undefined ? data.clockOutAt : existing.clock_out_at;
@@ -702,6 +711,7 @@ export function createAttendanceRoutes(db: DB): Router {
 
       const { lateMinutes, earlyDepartureMinutes } = await computeShiftVariances(
         db,
+        req.auth!.companyId,
         existing.employee_id,
         existing.attendance_date,
         newClockIn,
@@ -713,11 +723,12 @@ export function createAttendanceRoutes(db: DB): Router {
         // Preserve original snapshot in attendance_corrections as an approved admin edit
         await db.prepare(
           `INSERT INTO attendance_corrections (
-            attendance_id, employee_id, attendance_date, requested_by_user_id,
+            company_id, attendance_id, employee_id, attendance_date, requested_by_user_id,
             original_clock_in, original_clock_out, proposed_clock_in, proposed_clock_out,
             proposed_break_minutes, reason, status, reviewed_by_user_id, reviewed_at, review_notes, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'approved', ?, ?, 'Direct Admin edit', ?)`
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'approved', ?, ?, 'Direct Admin edit', ?)`
         ).run(
+          req.auth!.companyId,
           id,
           existing.employee_id,
           existing.attendance_date,
@@ -739,7 +750,7 @@ export function createAttendanceRoutes(db: DB): Router {
                late_minutes = ?, early_departure_minutes = ?,
                status = COALESCE(?, status), notes = COALESCE(?, notes),
                 is_corrected = 1, updated_at = ?
-           WHERE id = ?`
+           WHERE id = ? AND company_id = ?`
         ).run(
           newClockIn,
           newClockOut,
@@ -750,7 +761,8 @@ export function createAttendanceRoutes(db: DB): Router {
           data.status ?? null,
           data.notes ?? null,
           now,
-          id
+          id,
+          req.auth!.companyId
         );
 
         await recordAudit(db, {
@@ -766,7 +778,7 @@ export function createAttendanceRoutes(db: DB): Router {
         });
       });
 
-      const updated = await db.prepare(`SELECT * FROM attendance_records WHERE id = ?`).get(id);
+      const updated = await db.prepare(`SELECT * FROM attendance_records WHERE id = ? AND company_id = ?`).get(id, req.auth!.companyId);
       res.json({ record: updated });
     } catch (err) {
       next(err);
@@ -784,7 +796,7 @@ export function createAttendanceRoutes(db: DB): Router {
         })
         .parse(req.body);
 
-      const corr = await db.prepare(`SELECT * FROM attendance_corrections WHERE id = ?`).get(corrId) as
+      const corr = await db.prepare(`SELECT * FROM attendance_corrections WHERE id = ? AND company_id = ?`).get(corrId, req.auth!.companyId) as
         | {
             id: number;
             attendance_id: number | null;
@@ -801,20 +813,24 @@ export function createAttendanceRoutes(db: DB): Router {
         res.status(404).json({ error: 'Correction request not found' });
         return;
       }
+      if (!(await canAccessEmployee(db, req.auth!, corr.employee_id))) {
+        res.status(403).json({ error: 'Access denied to this correction request' });
+        return;
+      }
       if (corr.status !== 'pending') {
         res.status(400).json({ error: 'Correction request has already been reviewed' });
         return;
       }
 
       const now = nowIso();
-      const tz = await getCompanyTimezone(db);
+      const tz = await getCompanyTimezone(db, req.auth!.companyId);
 
       await withTransaction(db, async () => {
         await db.prepare(
           `UPDATE attendance_corrections
            SET status = ?, reviewed_by_user_id = ?, reviewed_at = ?, review_notes = ?
-           WHERE id = ?`
-        ).run(decision, req.auth!.userId, now, reviewNotes, corrId);
+           WHERE id = ? AND company_id = ?`
+        ).run(decision, req.auth!.userId, now, reviewNotes, corrId, req.auth!.companyId);
 
         if (decision === 'approved') {
           const breakMins = corr.proposed_break_minutes ?? 0;
@@ -827,15 +843,16 @@ export function createAttendanceRoutes(db: DB): Router {
               `UPDATE attendance_records
                SET clock_in_at = ?, clock_out_at = ?, total_break_minutes = ?, total_work_minutes = ?,
                    status = ?, is_corrected = TRUE, updated_at = ?
-               WHERE id = ?`
-            ).run(clockIn, clockOut, breakMins, netWork, clockOut ? 'clocked_out' : 'clocked_in', now, corr.attendance_id);
+               WHERE id = ? AND company_id = ?`
+            ).run(clockIn, clockOut, breakMins, netWork, clockOut ? 'clocked_out' : 'clocked_in', now, corr.attendance_id, req.auth!.companyId);
           } else {
             await db.prepare(
               `INSERT INTO attendance_records (
-                employee_id, attendance_date, clock_in_at, clock_out_at, status,
+                company_id, employee_id, attendance_date, clock_in_at, clock_out_at, status,
                 total_work_minutes, total_break_minutes, timezone, record_source, is_corrected, notes, created_at, updated_at
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'admin_manual', TRUE, 'Approved correction', ?, ?)`
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'admin_manual', TRUE, 'Approved correction', ?, ?)`
             ).run(
+              req.auth!.companyId,
               corr.employee_id,
               corr.attendance_date,
               clockIn,
@@ -850,7 +867,7 @@ export function createAttendanceRoutes(db: DB): Router {
           }
         }
 
-        const emp = await db.prepare(`SELECT user_id FROM employees WHERE id = ?`).get(corr.employee_id) as
+        const emp = await db.prepare(`SELECT user_id FROM employees WHERE id = ? AND company_id = ?`).get(corr.employee_id, req.auth!.companyId) as
           | { user_id: number | null }
           | undefined;
         if (emp?.user_id) {

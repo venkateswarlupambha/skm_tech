@@ -59,7 +59,7 @@ export function EmployeeTasksPage() {
           {tasks.map((t) => {
             const comments = (t.comments as Array<{ id: number; author_name: string; comment: string; attachment_path?: string; attachment_name?: string }>) || [];
             return (
-              <div key={String(t.id)} className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs space-y-2.5">
+              <div key={String(t.id)} className="card p-4 shadow-xs space-y-2.5">
                 <div className="flex justify-between items-start gap-2">
                   <div>
                     <h3 className="font-semibold text-sm text-slate-900">{String(t.title)}</h3>

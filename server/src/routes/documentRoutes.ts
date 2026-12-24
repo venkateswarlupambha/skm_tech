@@ -32,8 +32,8 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
   const uploadDoc = createUploadMiddleware(config.storageDir, 'documents', 25 * 1024 * 1024);
 
   // Document Categories
-  router.get('/categories', requireAuth, async (_req, res) => {
-    const categories = await db.prepare(`SELECT * FROM document_categories WHERE is_active = TRUE ORDER BY id ASC`).all();
+  router.get('/categories', requireAuth, async (req, res) => {
+    const categories = await db.prepare(`SELECT * FROM document_categories WHERE company_id = ? AND is_active = TRUE ORDER BY id ASC`).all(req.auth!.companyId);
     res.json({ categories });
   });
 
@@ -48,10 +48,10 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
         .parse(req.body);
       const r = await db
         .prepare(
-          `INSERT INTO document_categories (name, description, requires_verification, is_active, created_at)
-           VALUES (?, ?, ?, TRUE, ?)`
+          `INSERT INTO document_categories (company_id, name, description, requires_verification, is_active, created_at)
+           VALUES (?, ?, ?, ?, TRUE, ?)`
         )
-        .run(data.name, data.description, data.requiresVerification ? 1 : 0, nowIso());
+        .run(req.auth!.companyId, data.name, data.description, data.requiresVerification ? 1 : 0, nowIso());
       res.status(201).json({ id: Number(r.lastInsertRowid) });
     } catch (err) {
       next(err);
@@ -67,12 +67,12 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
                 (SELECT MAX(a.accepted_at) FROM document_acceptances a
                   WHERE a.document_id = d.id AND a.employee_id = ? AND a.document_version = d.version) AS accepted_at
          FROM documents d
-         LEFT JOIN document_categories dc ON dc.id = d.category_id
-         WHERE d.owner_employee_id = ?
-            OR (d.scope IN ('company', 'policy') AND d.is_private = 0)
+         LEFT JOIN document_categories dc ON dc.id = d.category_id AND dc.company_id = d.company_id
+         WHERE d.company_id = ? AND (d.owner_employee_id = ?
+            OR (d.scope IN ('company', 'policy') AND d.is_private = 0))
          ORDER BY COALESCE(d.document_date, substr(d.created_at,1,10)) DESC, d.created_at DESC`
       )
-      .all(auth.employeeId ?? -1, auth.employeeId ?? -1);
+      .all(auth.employeeId ?? -1, auth.companyId, auth.employeeId ?? -1);
     res.json({ documents: docs });
   });
 
@@ -90,6 +90,10 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
         return;
       }
       const categoryId = req.body.categoryId ? Number(req.body.categoryId) : null;
+      if (categoryId) {
+        const cat = await db.prepare(`SELECT id FROM document_categories WHERE id = ? AND company_id = ?`).get(categoryId, auth.companyId);
+        if (!cat) { res.status(400).json({ error: 'Document category not found in your company' }); return; }
+      }
       const folderName = (req.body.folderName || 'Supporting Documents').slice(0, 100);
       const notes = (req.body.notes || '').slice(0, 1000);
       const expiryDate = req.body.expiryDate || null;
@@ -104,12 +108,13 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
           const r = await db
         .prepare(
               `INSERT INTO documents (
-                title, category_id, folder_name, owner_employee_id, scope,
+                company_id, title, category_id, folder_name, owner_employee_id, scope,
                 original_filename, stored_path, mime_type, file_size, version,
                 expiry_date, document_date, notes, is_private, verification_status, uploaded_by_user_id, created_at, updated_at
-              ) VALUES (?, ?, ?, ?, 'supporting', ?, ?, ?, ?, 1, ?, ?, ?, 1, 'submitted', ?, ?, ?)`
+              ) VALUES (?, ?, ?, ?, ?, 'supporting', ?, ?, ?, ?, 1, ?, ?, ?, 1, 'submitted', ?, ?, ?)`
             )
             .run(
+              auth.companyId,
               title,
               categoryId,
               folderName,
@@ -130,14 +135,15 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
 
           await db.prepare(
             `INSERT INTO document_verification_history (
-              document_id, version, previous_status, new_status, verification_source, notes, verified_by_user_id, verified_at, created_at
-            ) VALUES (?, 1, 'not_submitted', 'submitted', 'Employee Upload', 'Submitted for admin review', ?, ?, ?)`
-          ).run(docId, auth.userId, now, now);
+              company_id, document_id, version, previous_status, new_status, verification_source, notes, verified_by_user_id, verified_at, created_at
+            ) VALUES (?, ?, 1, 'not_submitted', 'submitted', 'Employee Upload', 'Submitted for admin review', ?, ?, ?)`
+          ).run(auth.companyId, docId, auth.userId, now, now);
         }
 
-        await db.prepare(`UPDATE employees SET verification_status = 'submitted', updated_at = ? WHERE id = ?`).run(
+        await db.prepare(`UPDATE employees SET verification_status = 'submitted', updated_at = ? WHERE id = ? AND company_id = ?`).run(
           now,
-          auth.employeeId
+          auth.employeeId,
+          auth.companyId
         );
 
         await notifyAdmins(db, {
@@ -145,7 +151,7 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
           title: 'Supporting Document Submitted',
           message: `${auth.fullName} uploaded ${files.length} document(s) for verification.`,
           linkUrl: '/admin/verification',
-        });
+        }, auth.companyId);
 
         await recordAudit(db, {
           actorUserId: auth.userId,
@@ -166,8 +172,8 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
   // Admin: list all documents
   router.get('/', requireAuth, requireAdmin, requirePermission('documents', 'view'), async (req, res) => {
     const { scope, verificationStatus, categoryId, employeeId, folder, search, year } = req.query;
-    const conditions = ['1=1'];
-    const params: (string | number)[] = [];
+    const conditions = ['d.company_id = ?'];
+    const params: (string | number)[] = [req.auth!.companyId];
 
     if (scope && typeof scope === 'string' && scope !== 'all') {
       conditions.push('d.scope = ?');
@@ -240,6 +246,13 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
       // (last year, 3+ years ago, ...) — defaults to today.
       const documentDate = validDocumentDate(req.body.documentDate) || nowIso().slice(0, 10);
       const now = nowIso();
+      if (ownerEmployeeId && !(await canAccessEmployee(db, req.auth!, ownerEmployeeId))) {
+        res.status(400).json({ error: 'Employee not found in your company' }); return;
+      }
+      if (categoryId) {
+        const cat = await db.prepare(`SELECT id FROM document_categories WHERE id = ? AND company_id = ?`).get(categoryId, req.auth!.companyId);
+        if (!cat) { res.status(400).json({ error: 'Document category not found in your company' }); return; }
+      }
 
       const ids: number[] = [];
       await withTransaction(db, async () => {
@@ -249,12 +262,13 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
           const r = await db
         .prepare(
               `INSERT INTO documents (
-                title, category_id, folder_name, owner_employee_id, scope,
+                company_id, title, category_id, folder_name, owner_employee_id, scope,
                 original_filename, stored_path, mime_type, file_size, version,
                 expiry_date, document_date, notes, is_private, verification_status, uploaded_by_user_id, created_at, updated_at
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, 'pending_review', ?, ?, ?)`
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, 'pending_review', ?, ?, ?)`
             )
             .run(
+              req.auth!.companyId,
               title,
               categoryId,
               folderName,
@@ -276,7 +290,7 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
         }
 
         if (ownerEmployeeId) {
-          const emp = await db.prepare(`SELECT user_id FROM employees WHERE id = ?`).get(ownerEmployeeId) as
+          const emp = await db.prepare(`SELECT user_id FROM employees WHERE id = ? AND company_id = ?`).get(ownerEmployeeId, req.auth!.companyId) as
             | { user_id: number | null }
             | undefined;
           if (emp?.user_id && !isPrivate) {
@@ -310,7 +324,7 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
   router.put('/:id', requireAuth, requireAdmin, requirePermission('documents', 'edit'), uploadDoc.single('file'), async (req, res, next) => {
     try {
       const id = Number(req.params.id);
-      const doc = await db.prepare(`SELECT * FROM documents WHERE id = ?`).get(id) as
+      const doc = await db.prepare(`SELECT * FROM documents WHERE id = ? AND company_id = ?`).get(id, req.auth!.companyId) as
         | { id: number; stored_path: string; version: number; title: string; folder_name: string; expiry_date: string | null; document_date: string | null }
         | undefined;
       if (!doc) {
@@ -349,7 +363,7 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
           file_size = COALESCE(?, file_size),
           version = ?,
           updated_at = ?
-         WHERE id = ?`
+         WHERE id = ? AND company_id = ?`
       ).run(
         req.body.title || null,
         req.body.folderName || null,
@@ -364,7 +378,8 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
         newSize,
         newVersion,
         now,
-        id
+        id,
+        req.auth!.companyId
       );
 
       await recordAudit(db, {
@@ -403,7 +418,7 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
         })
         .parse(req.body);
 
-      const doc = await db.prepare(`SELECT * FROM documents WHERE id = ?`).get(id) as
+      const doc = await db.prepare(`SELECT * FROM documents WHERE id = ? AND company_id = ?`).get(id, req.auth!.companyId) as
         | { id: number; owner_employee_id: number | null; version: number; verification_status: string; title: string }
         | undefined;
       if (!doc) {
@@ -421,9 +436,10 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
         // Append immutable verification history record
         await db.prepare(
           `INSERT INTO document_verification_history (
-            document_id, version, previous_status, new_status, verification_source, notes, verified_by_user_id, verified_at, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            company_id, document_id, version, previous_status, new_status, verification_source, notes, verified_by_user_id, verified_at, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         ).run(
+          req.auth!.companyId,
           id,
           doc.version,
           doc.verification_status,
@@ -444,7 +460,7 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
                verification_notes = ?,
                expiry_date = COALESCE(?, expiry_date),
                updated_at = ?
-           WHERE id = ?`
+           WHERE id = ? AND company_id = ?`
         ).run(
           data.status,
           now,
@@ -453,17 +469,19 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
           data.notes,
           data.expiryDate ?? null,
           now,
-          id
+          id,
+          req.auth!.companyId
         );
 
         if (doc.owner_employee_id) {
           // Sync employee overall verification status based on latest supporting docs
-          await db.prepare(`UPDATE employees SET verification_status = ?, updated_at = ? WHERE id = ?`).run(
+          await db.prepare(`UPDATE employees SET verification_status = ?, updated_at = ? WHERE id = ? AND company_id = ?`).run(
             data.status,
             now,
-            doc.owner_employee_id
+            doc.owner_employee_id,
+            req.auth!.companyId
           );
-          const emp = await db.prepare(`SELECT user_id FROM employees WHERE id = ?`).get(doc.owner_employee_id) as
+          const emp = await db.prepare(`SELECT user_id FROM employees WHERE id = ? AND company_id = ?`).get(doc.owner_employee_id, req.auth!.companyId) as
             | { user_id: number | null }
             | undefined;
           if (emp?.user_id) {
@@ -499,7 +517,7 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
   // Get immutable verification history for a document
   router.get('/:id/verification-history', requireAuth, async (req, res) => {
     const id = Number(req.params.id);
-    const doc = await db.prepare(`SELECT owner_employee_id FROM documents WHERE id = ?`).get(id) as
+    const doc = await db.prepare(`SELECT owner_employee_id FROM documents WHERE id = ? AND company_id = ?`).get(id, req.auth!.companyId) as
       | { owner_employee_id: number | null }
       | undefined;
     if (!doc) {
@@ -517,10 +535,10 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
          FROM document_verification_history h
          LEFT JOIN users u ON u.id = h.verified_by_user_id
          LEFT JOIN employees e ON e.user_id = u.id
-         WHERE h.document_id = ?
+         WHERE h.document_id = ? AND h.company_id = ?
          ORDER BY h.created_at DESC`
       )
-      .all(id);
+      .all(id, req.auth!.companyId);
     res.json({ history });
   });
 
@@ -528,7 +546,7 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
   router.get('/:id/download', requireAuth, async (req, res) => {
     const id = Number(req.params.id);
     const auth = req.auth!;
-    const doc = await db.prepare(`SELECT * FROM documents WHERE id = ?`).get(id) as
+    const doc = await db.prepare(`SELECT * FROM documents WHERE id = ? AND company_id = ?`).get(id, auth.companyId) as
       | {
           id: number;
           owner_employee_id: number | null;
@@ -574,7 +592,7 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
         confirmed: z.literal(true),
       }).parse(req.body);
       if (!auth.employeeId) { res.status(400).json({ error: 'Only an employee account can accept documents' }); return; }
-      const doc = await db.prepare(`SELECT * FROM documents WHERE id = ?`).get(id) as
+      const doc = await db.prepare(`SELECT * FROM documents WHERE id = ? AND company_id = ?`).get(id, auth.companyId) as
         | { id: number; title: string; version: number; owner_employee_id: number | null; scope: string; is_private: number }
         | undefined;
       if (!doc) { res.status(404).json({ error: 'Document not found' }); return; }
@@ -582,7 +600,7 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
       const isPublicCompanyDoc = (doc.scope === 'company' || doc.scope === 'policy') && doc.is_private === 0;
       if (!isOwn && !isPublicCompanyDoc) { res.status(403).json({ error: 'Access denied to this document' }); return; }
 
-      const emp = await db.prepare(`SELECT full_name FROM employees WHERE id = ?`).get(auth.employeeId) as { full_name: string } | undefined;
+      const emp = await db.prepare(`SELECT full_name FROM employees WHERE id = ? AND company_id = ?`).get(auth.employeeId, auth.companyId) as { full_name: string } | undefined;
       const normalise = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
       if (!emp || normalise(data.typedName) !== normalise(emp.full_name)) {
         res.status(400).json({ error: 'Please type your full name exactly as it appears on your employee record' });
@@ -591,11 +609,11 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
       const statement = `I, ${data.typedName.trim()}, confirm I have read and accept "${doc.title}" (version ${doc.version}).`;
       const now = nowIso();
       const r = await db.prepare(
-        `INSERT INTO document_acceptances (document_id, employee_id, user_id, typed_name, statement,
+        `INSERT INTO document_acceptances (company_id, document_id, employee_id, user_id, typed_name, statement,
            document_title, document_version, ip_address, user_agent, accepted_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (document_id, employee_id, document_version) DO NOTHING RETURNING id`
-      ).run(id, auth.employeeId, auth.userId, data.typedName.trim(), statement, doc.title, doc.version,
+      ).run(auth.companyId, id, auth.employeeId, auth.userId, data.typedName.trim(), statement, doc.title, doc.version,
         req.ip || '', String(req.headers['user-agent'] || '').slice(0, 500), now);
       const alreadyAccepted = !r.lastInsertRowid;
       if (!alreadyAccepted) {
@@ -607,7 +625,7 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
         await notifyAdmins(db, {
           category: 'documents', title: 'Document accepted',
           message: `${emp.full_name} accepted "${doc.title}".`, linkUrl: `/admin/employees/${auth.employeeId}`,
-        });
+        }, auth.companyId);
       }
       res.json({ ok: true, alreadyAccepted, acceptedAt: now, statement });
     } catch (err) { next(err); }
@@ -616,7 +634,7 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
   router.get('/:id/acceptances', requireAuth, async (req, res) => {
     const id = Number(req.params.id);
     const auth = req.auth!;
-    const doc = await db.prepare(`SELECT owner_employee_id FROM documents WHERE id = ?`).get(id) as
+    const doc = await db.prepare(`SELECT owner_employee_id FROM documents WHERE id = ? AND company_id = ?`).get(id, req.auth!.companyId) as
       | { owner_employee_id: number | null } | undefined;
     if (!doc) { res.status(404).json({ error: 'Document not found' }); return; }
     const allowed = isAdminRole(auth.roleName)
@@ -626,14 +644,14 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
     const acceptances = await db.prepare(
       `SELECT a.*, e.full_name AS employee_name, e.employee_code
        FROM document_acceptances a JOIN employees e ON e.id = a.employee_id
-       WHERE a.document_id = ? ORDER BY a.accepted_at DESC`
-    ).all(id);
+       WHERE a.document_id = ? AND a.company_id = ? ORDER BY a.accepted_at DESC`
+    ).all(id, auth.companyId);
     res.json({ acceptances });
   });
 
   router.delete('/:id', requireAuth, requireStrictAdmin, requirePermission('documents', 'delete'), async (req, res) => {
     const id = Number(req.params.id);
-    const doc = await db.prepare(`SELECT title, stored_path FROM documents WHERE id = ?`).get(id) as
+    const doc = await db.prepare(`SELECT title, stored_path FROM documents WHERE id = ? AND company_id = ?`).get(id, req.auth!.companyId) as
       | { title: string; stored_path: string }
       | undefined;
     if (!doc) {
@@ -641,7 +659,7 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
       return;
     }
     removeStoredFile(config.storageDir, doc.stored_path);
-    await db.prepare(`DELETE FROM documents WHERE id = ?`).run(id);
+    await db.prepare(`DELETE FROM documents WHERE id = ? AND company_id = ?`).run(id, req.auth!.companyId);
     await recordAudit(db, {
       actorUserId: req.auth!.userId,
       action: 'DOCUMENT_DELETED',

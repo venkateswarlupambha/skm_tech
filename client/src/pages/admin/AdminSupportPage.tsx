@@ -69,7 +69,7 @@ export function AdminSupportPage() {
       <AlertBanner type="error" message={error} onDismiss={() => setError(null)} />
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs space-y-3">
+        <div className="card p-4 shadow-xs space-y-3">
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -110,7 +110,7 @@ export function AdminSupportPage() {
           )}
         </div>
 
-        <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-5 shadow-xs">
+        <div className="lg:col-span-2 card p-5 shadow-xs">
           {!selected ? (
             <EmptyState title="Select a support ticket" description="Choose a ticket on the left to view conversation history and reply." />
           ) : (

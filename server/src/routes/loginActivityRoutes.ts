@@ -28,7 +28,7 @@ export function createLoginActivityRoutes(db: DB): Router {
   // Admin Login Activity Dashboard & History
   router.get('/', requireAuth, requireAdmin, requirePermission('login_activity', 'view'), async (req, res) => {
     const auth = req.auth!;
-    const tz = await getCompanyTimezone(db);
+    const tz = await getCompanyTimezone(db, auth.companyId);
     const today = getDateInTimezone(new Date(), tz);
     const scope = await getManagedEmployeeScope(db, auth);
     const {
@@ -44,8 +44,8 @@ export function createLoginActivityRoutes(db: DB): Router {
       search,
     } = req.query;
 
-    const conditions: string[] = ['1=1'];
-    const params: (string | number)[] = [];
+    const conditions: string[] = ['le.company_id = ?'];
+    const params: (string | number)[] = [auth.companyId];
 
     if (scope) {
       conditions.push(`le.employee_id IN (${scope.length ? scope.join(',') : -1})`);
@@ -93,9 +93,9 @@ export function createLoginActivityRoutes(db: DB): Router {
         `SELECT le.*, u.username, u.status AS account_status,
                 e.full_name AS employee_name, e.employee_code, d.name AS department_name
          FROM login_events le
-         LEFT JOIN users u ON u.id = le.user_id
-         LEFT JOIN employees e ON e.id = le.employee_id
-         LEFT JOIN departments d ON d.id = e.department_id
+         LEFT JOIN users u ON u.id = le.user_id AND u.company_id = le.company_id
+         LEFT JOIN employees e ON e.id = le.employee_id AND e.company_id = le.company_id
+         LEFT JOIN departments d ON d.id = e.department_id AND d.company_id = le.company_id
          WHERE ${conditions.join(' AND ')}
          ORDER BY le.created_at DESC
          LIMIT 500`
@@ -114,12 +114,12 @@ export function createLoginActivityRoutes(db: DB): Router {
                 (SELECT COUNT(*) FROM login_events le2 WHERE le2.user_id = u.id AND le2.event_type = 'login_success' AND substr(le2.created_at, 1, 10) = ?) AS logins_today,
                 (SELECT COUNT(*) FROM login_events le3 WHERE le3.user_id = u.id AND le3.event_type IN ('login_failed','account_locked') AND substr(le3.created_at, 1, 10) = ?) AS failed_today
          FROM employees e
-         LEFT JOIN departments d ON d.id = e.department_id
-         LEFT JOIN users u ON u.id = e.user_id
-         WHERE e.employment_status != 'archived' ${empScopeSql}
+         LEFT JOIN departments d ON d.id = e.department_id AND d.company_id = e.company_id
+         LEFT JOIN users u ON u.id = e.user_id AND u.company_id = e.company_id
+         WHERE e.company_id = ? AND e.employment_status != 'archived' ${empScopeSql}
          ORDER BY e.full_name ASC`
       )
-      .all(today, today) as Array<{
+      .all(today, today, auth.companyId) as Array<{
       employee_id: number;
       employee_code: string;
       full_name: string;
@@ -140,8 +140,8 @@ export function createLoginActivityRoutes(db: DB): Router {
 
     // Evaluate expected login rules (distinct from attendance absence!)
     const activeRules = await db
-        .prepare(`SELECT * FROM expected_login_rules WHERE is_active = TRUE`)
-      .all() as Array<{
+        .prepare(`SELECT * FROM expected_login_rules WHERE company_id = ? AND is_active = TRUE`)
+      .all(auth.companyId) as Array<{
       id: number;
       name: string;
       department_id: number | null;
@@ -230,25 +230,25 @@ export function createLoginActivityRoutes(db: DB): Router {
   });
 
   // Active sessions list & termination
-  router.get('/sessions', requireAuth, requireStrictAdmin, async (_req, res) => {
+  router.get('/sessions', requireAuth, requireStrictAdmin, async (req, res) => {
     const sessions = await db
         .prepare(
         `SELECT s.id, s.user_id, s.ip_address, s.device_info, s.created_at, s.last_activity_at, s.expires_at,
                 u.username, e.full_name AS employee_name, e.employee_code
          FROM sessions s
-         JOIN users u ON u.id = s.user_id
-         LEFT JOIN employees e ON e.user_id = u.id
-         WHERE s.termination_reason = 'active' AND s.terminated_at IS NULL
+         JOIN users u ON u.id = s.user_id AND u.company_id = s.company_id
+         LEFT JOIN employees e ON e.user_id = u.id AND e.company_id = s.company_id
+         WHERE s.company_id = ? AND s.termination_reason = 'active' AND s.terminated_at IS NULL
          ORDER BY s.last_activity_at DESC`
       )
-      .all();
+      .all(req.auth!.companyId);
     res.json({ sessions });
   });
 
   router.post('/sessions/:id/terminate', requireAuth, requireStrictAdmin, async (req, res) => {
     const sessionId = Number(req.params.id);
     const now = nowIso();
-    const session = await db.prepare(`SELECT * FROM sessions WHERE id = ?`).get(sessionId) as
+    const session = await db.prepare(`SELECT * FROM sessions WHERE id = ? AND company_id = ?`).get(sessionId, req.auth!.companyId) as
       | {
           id: number;
           user_id: number;
@@ -266,10 +266,10 @@ export function createLoginActivityRoutes(db: DB): Router {
     }
 
     await db.prepare(
-      `UPDATE sessions SET terminated_at = ?, termination_reason = 'admin_terminated' WHERE id = ?`
-    ).run(now, sessionId);
+      `UPDATE sessions SET terminated_at = ?, termination_reason = 'admin_terminated' WHERE id = ? AND company_id = ?`
+    ).run(now, sessionId, req.auth!.companyId);
 
-    const emp = await db.prepare(`SELECT id FROM employees WHERE user_id = ?`).get(session.user_id) as
+    const emp = await db.prepare(`SELECT id FROM employees WHERE user_id = ? AND company_id = ?`).get(session.user_id, req.auth!.companyId) as
       | { id: number }
       | undefined;
     const duration = Math.max(0, Math.round((Date.now() - new Date(session.created_at).getTime()) / 1000));
@@ -284,10 +284,11 @@ export function createLoginActivityRoutes(db: DB): Router {
 
     await db.prepare(
       `INSERT INTO login_events (
-        user_id, employee_id, identifier_attempted, event_type, auth_method,
+        company_id, user_id, employee_id, identifier_attempted, event_type, auth_method,
         ip_address, user_agent, device_info, session_id, login_at, logout_at, duration_seconds, created_at
-      ) VALUES (?, ?, 'admin_termination', 'session_terminated', 'session', ?, ?, ?, ?, ?, ?, ?, ?)`
+      ) VALUES (?, ?, ?, 'admin_termination', 'session_terminated', 'session', ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
+      req.auth!.companyId,
       session.user_id,
       emp?.id ?? null,
       session.ip_address,
@@ -313,16 +314,17 @@ export function createLoginActivityRoutes(db: DB): Router {
   });
 
   // Expected login rules CRUD
-  router.get('/rules', requireAuth, requireAdmin, async (_req, res) => {
+  router.get('/rules', requireAuth, requireAdmin, async (req, res) => {
     const rules = await db
         .prepare(
         `SELECT r.*, d.name AS department_name, e.full_name AS employee_name
          FROM expected_login_rules r
-         LEFT JOIN departments d ON d.id = r.department_id
-         LEFT JOIN employees e ON e.id = r.employee_id
+         LEFT JOIN departments d ON d.id = r.department_id AND d.company_id = r.company_id
+         LEFT JOIN employees e ON e.id = r.employee_id AND e.company_id = r.company_id
+         WHERE r.company_id = ?
          ORDER BY r.id DESC`
       )
-      .all();
+      .all(req.auth!.companyId);
     res.json({ rules });
   });
 
@@ -331,10 +333,11 @@ export function createLoginActivityRoutes(db: DB): Router {
       const data = expectedRuleSchema.parse(req.body);
       const r = await db
         .prepare(
-          `INSERT INTO expected_login_rules (name, department_id, employee_id, expected_by_time, require_during_shift, days_of_week_json, is_active, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+          `INSERT INTO expected_login_rules (company_id, name, department_id, employee_id, expected_by_time, require_during_shift, days_of_week_json, is_active, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
+          req.auth!.companyId,
           data.name,
           data.departmentId ?? null,
           data.employeeId ?? null,
@@ -359,22 +362,22 @@ export function createLoginActivityRoutes(db: DB): Router {
   });
 
   router.delete('/rules/:id', requireAuth, requireStrictAdmin, async (req, res) => {
-    await db.prepare(`DELETE FROM expected_login_rules WHERE id = ?`).run(Number(req.params.id));
+    await db.prepare(`DELETE FROM expected_login_rules WHERE id = ? AND company_id = ?`).run(Number(req.params.id), req.auth!.companyId);
     res.json({ ok: true });
   });
 
   // Employee personal login activity ONLY
   router.get('/me', requireAuth, async (req, res) => {
     const auth = req.auth!;
-    const tz = await getCompanyTimezone(db);
+    const tz = await getCompanyTimezone(db, auth.companyId);
     const events = await db
         .prepare(
         `SELECT id, event_type, auth_method, device_info, ip_address, failure_reason, login_at, logout_at, duration_seconds, created_at
          FROM login_events
-         WHERE user_id = ?
+         WHERE company_id = ? AND user_id = ?
          ORDER BY created_at DESC LIMIT 100`
       )
-      .all(auth.userId);
+      .all(auth.companyId, auth.userId);
     res.json({ timezone: tz, events });
   });
 

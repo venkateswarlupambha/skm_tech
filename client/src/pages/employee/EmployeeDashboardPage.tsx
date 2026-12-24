@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { Play, Square, Coffee, Megaphone, CheckCircle2 } from 'lucide-react';
 import { apiFetch, formatDateTime, formatTimeOnly } from '../../api/client';
 import { AlertBanner, LoadingSpinner, PageHeader, StatusBadge } from '../../components/UI';
+import { useAuth } from '../../context/AuthContext';
+import { formatUkDate } from '../../api/client';
 
 export function EmployeeDashboardPage() {
   const [data, setData] = useState<{
@@ -22,6 +24,8 @@ export function EmployeeDashboardPage() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const firstName = (user?.fullName || '').split(' ')[0];
 
   const load = async () => {
     setLoading(true);
@@ -64,15 +68,15 @@ export function EmployeeDashboardPage() {
   return (
     <div>
       <PageHeader
-        title="My Workspace"
-        subtitle={`Today is ${data.today} (${data.timezone})`}
+        title={firstName ? `Hello, ${firstName}` : 'My space'}
+        subtitle={`${formatUkDate(data.today)} · Your attendance, rota, tasks and payslips in one place.`}
       />
       <AlertBanner type="error" message={error} onDismiss={() => setError(null)} />
       <AlertBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
 
       {/* Attendance Quick Bar */}
       {data.hasEmployeeRecord && (
-        <div className="bg-white rounded-xl border border-slate-200 p-5 mb-6 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="card p-5 mb-6 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <div className="text-xs font-semibold uppercase text-slate-500">Attendance Status</div>
             <div className="mt-1 flex items-center gap-2">
@@ -134,7 +138,7 @@ export function EmployeeDashboardPage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Announcements */}
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
+        <div className="card p-4 shadow-xs">
           <h3 className="text-sm font-semibold text-slate-900 mb-3 flex items-center gap-2">
             <Megaphone className="w-4 h-4 text-blue-600" /> Company Announcements
           </h3>
@@ -161,10 +165,10 @@ export function EmployeeDashboardPage() {
         </div>
 
         {/* Upcoming Shifts */}
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
+        <div className="card p-4 shadow-xs">
           <div className="flex justify-between items-center mb-3">
             <h3 className="text-sm font-semibold text-slate-900">Upcoming Shifts</h3>
-            <button type="button" onClick={() => navigate('/employee/rota')} className="text-xs text-blue-600 hover:underline">View Rota</button>
+            <button type="button" onClick={() => navigate('/my/rota')} className="text-xs text-blue-600 hover:underline">View Rota</button>
           </div>
           {data.upcomingShifts.length === 0 ? <p className="text-xs text-slate-500">No upcoming shifts.</p> : (
             <div className="divide-y divide-slate-100 text-xs">
@@ -179,10 +183,10 @@ export function EmployeeDashboardPage() {
         </div>
 
         {/* Pending Tasks */}
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
+        <div className="card p-4 shadow-xs">
           <div className="flex justify-between items-center mb-3">
             <h3 className="text-sm font-semibold text-slate-900">My Pending Tasks</h3>
-            <button type="button" onClick={() => navigate('/employee/tasks')} className="text-xs text-blue-600 hover:underline">All Tasks</button>
+            <button type="button" onClick={() => navigate('/my/tasks')} className="text-xs text-blue-600 hover:underline">All Tasks</button>
           </div>
           {data.pendingTasks.length === 0 ? <p className="text-xs text-slate-500">All tasks completed.</p> : (
             <div className="divide-y divide-slate-100 text-xs">
@@ -200,10 +204,10 @@ export function EmployeeDashboardPage() {
         </div>
 
         {/* Recent Payslips */}
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
+        <div className="card p-4 shadow-xs">
           <div className="flex justify-between items-center mb-3">
             <h3 className="text-sm font-semibold text-slate-900">Recent Payslips</h3>
-            <button type="button" onClick={() => navigate('/employee/payslips')} className="text-xs text-blue-600 hover:underline">All Payslips</button>
+            <button type="button" onClick={() => navigate('/my/payslips')} className="text-xs text-blue-600 hover:underline">All Payslips</button>
           </div>
           {data.recentPayslips.length === 0 ? <p className="text-xs text-slate-500">No payslips available yet.</p> : (
             <div className="divide-y divide-slate-100 text-xs">

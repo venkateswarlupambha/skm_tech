@@ -1,8 +1,20 @@
+export interface CompanyInfo {
+  id: number;
+  name: string;
+  slug?: string;
+  plan?: string;
+  status?: string;
+  employeeLimit?: number | null;
+  employeeCount?: number;
+}
+
 export interface AuthUser {
   userId: number;
   username: string;
   email: string;
-  roleName: 'admin' | 'manager' | 'employee' | string;
+  companyId?: number;
+  company?: CompanyInfo;
+  roleName: 'owner' | 'admin' | 'manager' | 'employee' | string;
   roleDisplayName: string;
   employeeId: number | null;
   employeeCode: string | null;

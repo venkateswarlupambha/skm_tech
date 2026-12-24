@@ -79,7 +79,7 @@ export function EmployeeSupportPage() {
       <AlertBanner type="error" message={error} onDismiss={() => setError(null)} />
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
+        <div className="card p-4 shadow-xs">
           {loading ? <LoadingSpinner /> : tickets.length === 0 ? <EmptyState title="No support tickets" /> : (
             <div className="divide-y divide-slate-100">
               {tickets.filter((t)=>{const q=search.toLowerCase().trim(); return !q||[t.ticket_number,t.subject,t.status,t.priority,t.category].some(v=>String(v??"").toLowerCase().includes(q));}).map((t) => (
@@ -101,7 +101,7 @@ export function EmployeeSupportPage() {
           )}
         </div>
 
-        <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-5 shadow-xs">
+        <div className="lg:col-span-2 card p-5 shadow-xs">
           {!selected ? <EmptyState title="Select a ticket" description="Choose a ticket or create a new one." /> : (
             <div className="space-y-4">
               <div className="flex justify-between items-center pb-3 border-b border-slate-200">

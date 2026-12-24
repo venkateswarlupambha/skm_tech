@@ -101,7 +101,7 @@ export function EmployeeDocumentsPage() {
       <AlertBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
 
       {loading ? <LoadingSpinner /> : docs.length === 0 ? <EmptyState title="No documents available" /> : (
-        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
+        <div className="card overflow-hidden shadow-xs">
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left">
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase">

@@ -1,113 +1,194 @@
 import React from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AppLayout } from './components/AppLayout';
 import { LoadingSpinner } from './components/UI';
-import { LoginPage } from './pages/LoginPage';
-import { ForgotPasswordPage, SetPasswordPage } from './pages/SetPasswordPage';
+const LandingPage = React.lazy(() => import('./pages/LandingPage').then((m) => ({ default: m.LandingPage })));
+const LoginPage = React.lazy(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })));
+const SignupPage = React.lazy(() => import('./pages/SignupPage').then((m) => ({ default: m.SignupPage })));
+const SetPasswordPage = React.lazy(() => import('./pages/SetPasswordPage').then((m) => ({ default: m.SetPasswordPage })));
+const ForgotPasswordPage = React.lazy(() => import('./pages/SetPasswordPage').then((m) => ({ default: m.ForgotPasswordPage })));
 
-// Admin pages
-import { AdminDashboardPage } from './pages/admin/AdminDashboardPage';
-import { AdminEmployeesPage } from './pages/admin/AdminEmployeesPage';
-import { AdminEmployeeDetailPage } from './pages/admin/AdminEmployeeDetailPage';
-import { AdminHiringPage } from './pages/admin/AdminHiringPage';
-import { AdminAttendancePage } from './pages/admin/AdminAttendancePage';
-import { AdminLoginActivityPage } from './pages/admin/AdminLoginActivityPage';
-import { AdminCalendarPage } from './pages/admin/AdminCalendarPage';
-import { AdminTimesheetsPage } from './pages/admin/AdminTimesheetsPage';
-import { AdminLeavePage } from './pages/admin/AdminLeavePage';
-import { AdminTasksPage } from './pages/admin/AdminTasksPage';
-import { AdminDocumentsPage } from './pages/admin/AdminDocumentsPage';
-import { AdminVerificationPage } from './pages/admin/AdminVerificationPage';
-import { AdminPayslipsPage } from './pages/admin/AdminPayslipsPage';
-import { AdminNotificationsPage } from './pages/admin/AdminNotificationsPage';
-import { AdminSupportPage } from './pages/admin/AdminSupportPage';
-import { AdminReportsPage } from './pages/admin/AdminReportsPage';
-import { AdminAuditLogsPage } from './pages/admin/AdminAuditLogsPage';
-import { AdminSettingsPage } from './pages/admin/AdminSettingsPage';
-import { AdminApprovalsPage } from './pages/admin/AdminApprovalsPage';
-import { AdminImportPage } from './pages/admin/AdminImportPage';
+// Company-wide screens (owner / admin / manager)
+const AdminDashboardPage = React.lazy(() => import('./pages/admin/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage })));
+const AdminEmployeesPage = React.lazy(() => import('./pages/admin/AdminEmployeesPage').then((m) => ({ default: m.AdminEmployeesPage })));
+const AdminEmployeeDetailPage = React.lazy(() => import('./pages/admin/AdminEmployeeDetailPage').then((m) => ({ default: m.AdminEmployeeDetailPage })));
+const AdminHiringPage = React.lazy(() => import('./pages/admin/AdminHiringPage').then((m) => ({ default: m.AdminHiringPage })));
+const AdminAttendancePage = React.lazy(() => import('./pages/admin/AdminAttendancePage').then((m) => ({ default: m.AdminAttendancePage })));
+const AdminLoginActivityPage = React.lazy(() => import('./pages/admin/AdminLoginActivityPage').then((m) => ({ default: m.AdminLoginActivityPage })));
+const AdminCalendarPage = React.lazy(() => import('./pages/admin/AdminCalendarPage').then((m) => ({ default: m.AdminCalendarPage })));
+const AdminTimesheetsPage = React.lazy(() => import('./pages/admin/AdminTimesheetsPage').then((m) => ({ default: m.AdminTimesheetsPage })));
+const AdminLeavePage = React.lazy(() => import('./pages/admin/AdminLeavePage').then((m) => ({ default: m.AdminLeavePage })));
+const AdminTasksPage = React.lazy(() => import('./pages/admin/AdminTasksPage').then((m) => ({ default: m.AdminTasksPage })));
+const AdminDocumentsPage = React.lazy(() => import('./pages/admin/AdminDocumentsPage').then((m) => ({ default: m.AdminDocumentsPage })));
+const AdminVerificationPage = React.lazy(() => import('./pages/admin/AdminVerificationPage').then((m) => ({ default: m.AdminVerificationPage })));
+const AdminPayslipsPage = React.lazy(() => import('./pages/admin/AdminPayslipsPage').then((m) => ({ default: m.AdminPayslipsPage })));
+const AdminNotificationsPage = React.lazy(() => import('./pages/admin/AdminNotificationsPage').then((m) => ({ default: m.AdminNotificationsPage })));
+const AdminSupportPage = React.lazy(() => import('./pages/admin/AdminSupportPage').then((m) => ({ default: m.AdminSupportPage })));
+const AdminReportsPage = React.lazy(() => import('./pages/admin/AdminReportsPage').then((m) => ({ default: m.AdminReportsPage })));
+const AdminAuditLogsPage = React.lazy(() => import('./pages/admin/AdminAuditLogsPage').then((m) => ({ default: m.AdminAuditLogsPage })));
+const AdminSettingsPage = React.lazy(() => import('./pages/admin/AdminSettingsPage').then((m) => ({ default: m.AdminSettingsPage })));
+const AdminApprovalsPage = React.lazy(() => import('./pages/admin/AdminApprovalsPage').then((m) => ({ default: m.AdminApprovalsPage })));
+const AdminImportPage = React.lazy(() => import('./pages/admin/AdminImportPage').then((m) => ({ default: m.AdminImportPage })));
+const AdminBillingPage = React.lazy(() => import('./pages/admin/AdminBillingPage').then((m) => ({ default: m.AdminBillingPage })));
+const DemoCheckoutPage = React.lazy(() => import('./pages/admin/DemoBillingPage').then((m) => ({ default: m.DemoCheckoutPage })));
+const DemoPortalPage = React.lazy(() => import('./pages/admin/DemoBillingPage').then((m) => ({ default: m.DemoPortalPage })));
 
-// Employee pages
-import { EmployeeDashboardPage } from './pages/employee/EmployeeDashboardPage';
-import { EmployeeProfilePage } from './pages/employee/EmployeeProfilePage';
-import { EmployeeAttendancePage } from './pages/employee/EmployeeAttendancePage';
-import { EmployeeLoginActivityPage } from './pages/employee/EmployeeLoginActivityPage';
-import { EmployeeRotaPage } from './pages/employee/EmployeeRotaPage';
-import { EmployeeTasksPage } from './pages/employee/EmployeeTasksPage';
-import { EmployeeLeavePage } from './pages/employee/EmployeeLeavePage';
-import { EmployeeDocumentsPage } from './pages/employee/EmployeeDocumentsPage';
-import { EmployeePayslipsPage } from './pages/employee/EmployeePayslipsPage';
-import { EmployeeNotificationsPage } from './pages/employee/EmployeeNotificationsPage';
-import { EmployeeSupportPage } from './pages/employee/EmployeeSupportPage';
+// "My space" self-service screens (every employee, including admins)
+const EmployeeDashboardPage = React.lazy(() => import('./pages/employee/EmployeeDashboardPage').then((m) => ({ default: m.EmployeeDashboardPage })));
+const EmployeeProfilePage = React.lazy(() => import('./pages/employee/EmployeeProfilePage').then((m) => ({ default: m.EmployeeProfilePage })));
+const EmployeeAttendancePage = React.lazy(() => import('./pages/employee/EmployeeAttendancePage').then((m) => ({ default: m.EmployeeAttendancePage })));
+const EmployeeLoginActivityPage = React.lazy(() => import('./pages/employee/EmployeeLoginActivityPage').then((m) => ({ default: m.EmployeeLoginActivityPage })));
+const EmployeeRotaPage = React.lazy(() => import('./pages/employee/EmployeeRotaPage').then((m) => ({ default: m.EmployeeRotaPage })));
+const EmployeeTasksPage = React.lazy(() => import('./pages/employee/EmployeeTasksPage').then((m) => ({ default: m.EmployeeTasksPage })));
+const EmployeeLeavePage = React.lazy(() => import('./pages/employee/EmployeeLeavePage').then((m) => ({ default: m.EmployeeLeavePage })));
+const EmployeeDocumentsPage = React.lazy(() => import('./pages/employee/EmployeeDocumentsPage').then((m) => ({ default: m.EmployeeDocumentsPage })));
+const EmployeePayslipsPage = React.lazy(() => import('./pages/employee/EmployeePayslipsPage').then((m) => ({ default: m.EmployeePayslipsPage })));
+const EmployeeNotificationsPage = React.lazy(() => import('./pages/employee/EmployeeNotificationsPage').then((m) => ({ default: m.EmployeeNotificationsPage })));
+const EmployeeSupportPage = React.lazy(() => import('./pages/employee/EmployeeSupportPage').then((m) => ({ default: m.EmployeeSupportPage })));
 
-function ProtectedRoute({
-  requireAdminPortal = false,
+/**
+ * One workspace for everyone. Routes are plain and role-based:
+ *   /dashboard, /people, /hiring, /approvals …  company-wide (managers+)
+ *   /my, /my/leave, /my/payslips …              your own records
+ * Old /admin/* and /employee/* links redirect to the new routes.
+ */
+function Lazy({ children }: { children: React.ReactNode }) {
+  return (
+    <React.Suspense fallback={<LoadingSpinner label="Loading…" />}>
+      {children}
+    </React.Suspense>
+  );
+}
+
+function Protected({
+  requireManage = false,
+  requireOwnerOrAdmin = false,
   children,
 }: {
-  requireAdminPortal?: boolean;
+  requireManage?: boolean;
+  requireOwnerOrAdmin?: boolean;
   children: React.ReactNode;
 }) {
-  const { user, loading, isAdminPortalUser } = useAuth();
-  if (loading) return <LoadingSpinner label="Verifying session..." />;
+  const { user, loading, canManagePeople, isOwnerOrAdmin } = useAuth();
+  if (loading) return <LoadingSpinner label="Checking your session…" />;
   if (!user) return <Navigate to="/login" replace />;
-  if (requireAdminPortal && !isAdminPortalUser) {
-    return <Navigate to="/employee/dashboard" replace />;
-  }
-  return <>{children}</>;
+  if (requireManage && !canManagePeople) return <Navigate to="/dashboard" replace />;
+  if (requireOwnerOrAdmin && !isOwnerOrAdmin) return <Navigate to="/dashboard" replace />;
+  return (
+    <AppLayout>
+      <Lazy>{children}</Lazy>
+    </AppLayout>
+  );
 }
 
-function RootRedirect() {
-  const { user, loading, isAdminPortalUser } = useAuth();
-  if (loading) return <LoadingSpinner />;
-  if (!user) return <Navigate to="/login" replace />;
-  return <Navigate to={isAdminPortalUser ? '/admin/dashboard' : '/employee/dashboard'} replace />;
+function DashboardHome() {
+  const { canManagePeople } = useAuth();
+  return canManagePeople ? <AdminDashboardPage /> : <EmployeeDashboardPage />;
 }
+
+function NotificationsHome() {
+  const { canManagePeople } = useAuth();
+  return canManagePeople ? <AdminNotificationsPage /> : <EmployeeNotificationsPage />;
+}
+
+function LegacyEmployeeRedirect() {
+  const { id } = useParams();
+  return <Navigate to={`/people/${id}`} replace />;
+}
+
+const LEGACY_REDIRECTS: Array<[string, string]> = [
+  ['/admin/dashboard', '/dashboard'],
+  ['/admin/employees', '/people'],
+  ['/admin/hiring', '/hiring'],
+  ['/admin/approvals', '/approvals'],
+  ['/admin/import', '/import'],
+  ['/admin/attendance', '/attendance'],
+  ['/admin/login-activity', '/login-activity'],
+  ['/admin/calendar', '/calendar'],
+  ['/admin/timesheets', '/timesheets'],
+  ['/admin/leave', '/leave'],
+  ['/admin/tasks', '/tasks'],
+  ['/admin/documents', '/documents'],
+  ['/admin/payslips', '/payslips'],
+  ['/admin/notifications', '/notifications'],
+  ['/admin/support', '/support'],
+  ['/admin/reports', '/reports'],
+  ['/admin/verification', '/verification'],
+  ['/admin/audit-logs', '/audit-logs'],
+  ['/admin/settings', '/settings'],
+  ['/employee/dashboard', '/my'],
+  ['/employee/profile', '/my/profile'],
+  ['/employee/attendance', '/my/attendance'],
+  ['/employee/login-activity', '/my/login-activity'],
+  ['/employee/rota', '/my/rota'],
+  ['/employee/tasks', '/my/tasks'],
+  ['/employee/leave', '/my/leave'],
+  ['/employee/documents', '/my/documents'],
+  ['/employee/payslips', '/my/payslips'],
+  ['/employee/notifications', '/notifications'],
+  ['/employee/support', '/my/support'],
+];
 
 export function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
         <Routes>
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/set-password" element={<SetPasswordPage />} />
-          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-          <Route path="/" element={<RootRedirect />} />
+          {/* Public */}
+          <Route path="/" element={<Lazy><LandingPage /></Lazy>} />
+          <Route path="/login" element={<Lazy><LoginPage /></Lazy>} />
+          <Route path="/signup" element={<Lazy><SignupPage /></Lazy>} />
+          <Route path="/set-password" element={<Lazy><SetPasswordPage /></Lazy>} />
+          <Route path="/forgot-password" element={<Lazy><ForgotPasswordPage /></Lazy>} />
 
-          {/* Admin Portal */}
-          <Route path="/admin/dashboard" element={<ProtectedRoute requireAdminPortal><AppLayout portal="admin"><AdminDashboardPage /></AppLayout></ProtectedRoute>} />
-          <Route path="/admin/employees" element={<ProtectedRoute requireAdminPortal><AppLayout portal="admin"><AdminEmployeesPage /></AppLayout></ProtectedRoute>} />
-          <Route path="/admin/employees/:id" element={<ProtectedRoute requireAdminPortal><AppLayout portal="admin"><AdminEmployeeDetailPage /></AppLayout></ProtectedRoute>} />
-          <Route path="/admin/approvals" element={<ProtectedRoute requireAdminPortal><AppLayout portal="admin"><AdminApprovalsPage /></AppLayout></ProtectedRoute>} />
-          <Route path="/admin/hiring" element={<ProtectedRoute requireAdminPortal><AppLayout portal="admin"><AdminHiringPage /></AppLayout></ProtectedRoute>} />
-          <Route path="/admin/import" element={<ProtectedRoute requireAdminPortal><AppLayout portal="admin"><AdminImportPage /></AppLayout></ProtectedRoute>} />
-          <Route path="/admin/attendance" element={<ProtectedRoute requireAdminPortal><AppLayout portal="admin"><AdminAttendancePage /></AppLayout></ProtectedRoute>} />
-          <Route path="/admin/login-activity" element={<ProtectedRoute requireAdminPortal><AppLayout portal="admin"><AdminLoginActivityPage /></AppLayout></ProtectedRoute>} />
-          <Route path="/admin/calendar" element={<ProtectedRoute requireAdminPortal><AppLayout portal="admin"><AdminCalendarPage /></AppLayout></ProtectedRoute>} />
-          <Route path="/admin/timesheets" element={<ProtectedRoute requireAdminPortal><AppLayout portal="admin"><AdminTimesheetsPage /></AppLayout></ProtectedRoute>} />
-          <Route path="/admin/leave" element={<ProtectedRoute requireAdminPortal><AppLayout portal="admin"><AdminLeavePage /></AppLayout></ProtectedRoute>} />
-          <Route path="/admin/tasks" element={<ProtectedRoute requireAdminPortal><AppLayout portal="admin"><AdminTasksPage /></AppLayout></ProtectedRoute>} />
-          <Route path="/admin/documents" element={<ProtectedRoute requireAdminPortal><AppLayout portal="admin"><AdminDocumentsPage /></AppLayout></ProtectedRoute>} />
-          <Route path="/admin/payslips" element={<ProtectedRoute requireAdminPortal><AppLayout portal="admin"><AdminPayslipsPage /></AppLayout></ProtectedRoute>} />
-          <Route path="/admin/notifications" element={<ProtectedRoute requireAdminPortal><AppLayout portal="admin"><AdminNotificationsPage /></AppLayout></ProtectedRoute>} />
-          <Route path="/admin/support" element={<ProtectedRoute requireAdminPortal><AppLayout portal="admin"><AdminSupportPage /></AppLayout></ProtectedRoute>} />
-          <Route path="/admin/reports" element={<ProtectedRoute requireAdminPortal><AppLayout portal="admin"><AdminReportsPage /></AppLayout></ProtectedRoute>} />
-          <Route path="/admin/verification" element={<ProtectedRoute requireAdminPortal><AppLayout portal="admin"><AdminVerificationPage /></AppLayout></ProtectedRoute>} />
-          <Route path="/admin/audit-logs" element={<ProtectedRoute requireAdminPortal><AppLayout portal="admin"><AdminAuditLogsPage /></AppLayout></ProtectedRoute>} />
-          <Route path="/admin/settings" element={<ProtectedRoute requireAdminPortal><AppLayout portal="admin"><AdminSettingsPage /></AppLayout></ProtectedRoute>} />
+          {/* Everyone */}
+          <Route path="/dashboard" element={<Protected><DashboardHome /></Protected>} />
+          <Route path="/notifications" element={<Protected><NotificationsHome /></Protected>} />
 
-          {/* Employee Portal */}
-          <Route path="/employee/dashboard" element={<ProtectedRoute><AppLayout portal="employee"><EmployeeDashboardPage /></AppLayout></ProtectedRoute>} />
-          <Route path="/employee/profile" element={<ProtectedRoute><AppLayout portal="employee"><EmployeeProfilePage /></AppLayout></ProtectedRoute>} />
-          <Route path="/employee/attendance" element={<ProtectedRoute><AppLayout portal="employee"><EmployeeAttendancePage /></AppLayout></ProtectedRoute>} />
-          <Route path="/employee/login-activity" element={<ProtectedRoute><AppLayout portal="employee"><EmployeeLoginActivityPage /></AppLayout></ProtectedRoute>} />
-          <Route path="/employee/rota" element={<ProtectedRoute><AppLayout portal="employee"><EmployeeRotaPage /></AppLayout></ProtectedRoute>} />
-          <Route path="/employee/tasks" element={<ProtectedRoute><AppLayout portal="employee"><EmployeeTasksPage /></AppLayout></ProtectedRoute>} />
-          <Route path="/employee/leave" element={<ProtectedRoute><AppLayout portal="employee"><EmployeeLeavePage /></AppLayout></ProtectedRoute>} />
-          <Route path="/employee/documents" element={<ProtectedRoute><AppLayout portal="employee"><EmployeeDocumentsPage /></AppLayout></ProtectedRoute>} />
-          <Route path="/employee/payslips" element={<ProtectedRoute><AppLayout portal="employee"><EmployeePayslipsPage /></AppLayout></ProtectedRoute>} />
-          <Route path="/employee/notifications" element={<ProtectedRoute><AppLayout portal="employee"><EmployeeNotificationsPage /></AppLayout></ProtectedRoute>} />
-          <Route path="/employee/support" element={<ProtectedRoute><AppLayout portal="employee"><EmployeeSupportPage /></AppLayout></ProtectedRoute>} />
+          {/* Company-wide (owner / admin / manager) */}
+          <Route path="/people" element={<Protected requireManage><AdminEmployeesPage /></Protected>} />
+          <Route path="/people/:id" element={<Protected requireManage><AdminEmployeeDetailPage /></Protected>} />
+          <Route path="/hiring" element={<Protected requireManage><AdminHiringPage /></Protected>} />
+          <Route path="/approvals" element={<Protected requireManage><AdminApprovalsPage /></Protected>} />
+          <Route path="/attendance" element={<Protected requireManage><AdminAttendancePage /></Protected>} />
+          <Route path="/calendar" element={<Protected requireManage><AdminCalendarPage /></Protected>} />
+          <Route path="/timesheets" element={<Protected requireManage><AdminTimesheetsPage /></Protected>} />
+          <Route path="/leave" element={<Protected requireManage><AdminLeavePage /></Protected>} />
+          <Route path="/tasks" element={<Protected requireManage><AdminTasksPage /></Protected>} />
+          <Route path="/documents" element={<Protected requireManage><AdminDocumentsPage /></Protected>} />
+          <Route path="/payslips" element={<Protected requireManage><AdminPayslipsPage /></Protected>} />
+          <Route path="/support" element={<Protected requireManage><AdminSupportPage /></Protected>} />
+          <Route path="/reports" element={<Protected requireManage><AdminReportsPage /></Protected>} />
+          <Route path="/verification" element={<Protected requireManage><AdminVerificationPage /></Protected>} />
+          <Route path="/login-activity" element={<Protected requireManage><AdminLoginActivityPage /></Protected>} />
+          <Route path="/audit-logs" element={<Protected requireManage><AdminAuditLogsPage /></Protected>} />
+
+          {/* Owner / admin only */}
+          <Route path="/import" element={<Protected requireOwnerOrAdmin><AdminImportPage /></Protected>} />
+          <Route path="/settings" element={<Protected requireOwnerOrAdmin><AdminSettingsPage /></Protected>} />
+          <Route path="/billing" element={<Protected requireOwnerOrAdmin><AdminBillingPage /></Protected>} />
+          <Route path="/company/billing" element={<Protected requireOwnerOrAdmin><AdminBillingPage /></Protected>} />
+          <Route path="/billing/demo-checkout" element={<Protected requireOwnerOrAdmin><DemoCheckoutPage /></Protected>} />
+          <Route path="/billing/demo-portal" element={<Protected requireOwnerOrAdmin><DemoPortalPage /></Protected>} />
+
+          {/* My space — your own records, whatever your role */}
+          <Route path="/my" element={<Protected><EmployeeDashboardPage /></Protected>} />
+          <Route path="/my/profile" element={<Protected><EmployeeProfilePage /></Protected>} />
+          <Route path="/my/attendance" element={<Protected><EmployeeAttendancePage /></Protected>} />
+          <Route path="/my/login-activity" element={<Protected><EmployeeLoginActivityPage /></Protected>} />
+          <Route path="/my/rota" element={<Protected><EmployeeRotaPage /></Protected>} />
+          <Route path="/my/tasks" element={<Protected><EmployeeTasksPage /></Protected>} />
+          <Route path="/my/leave" element={<Protected><EmployeeLeavePage /></Protected>} />
+          <Route path="/my/documents" element={<Protected><EmployeeDocumentsPage /></Protected>} />
+          <Route path="/my/payslips" element={<Protected><EmployeePayslipsPage /></Protected>} />
+          <Route path="/my/support" element={<Protected><EmployeeSupportPage /></Protected>} />
+
+          {/* Old portal links keep working */}
+          <Route path="/admin/employees/:id" element={<LegacyEmployeeRedirect />} />
+          {LEGACY_REDIRECTS.map(([from, to]) => (
+            <Route key={from} path={from} element={<Navigate to={to} replace />} />
+          ))}
 
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

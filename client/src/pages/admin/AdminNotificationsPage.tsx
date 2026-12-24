@@ -118,7 +118,7 @@ export function AdminNotificationsPage() {
       </div>
 
       {loading ? <LoadingSpinner /> : tab === 'notifications' ? (
-        <div className="bg-white rounded-xl border border-slate-200 divide-y divide-slate-100 shadow-xs">
+        <div className="card divide-y divide-slate-100 shadow-xs">
           {notifications.length === 0 ? <p className="p-6 text-xs text-slate-500">No notifications.</p> : notifications.map((n) => (
             <div
               key={String(n.id)}
@@ -140,7 +140,7 @@ export function AdminNotificationsPage() {
       ) : (
         <div className="space-y-3">
           {announcements.map((a) => (
-            <div key={String(a.id)} className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
+            <div key={String(a.id)} className="card p-4 shadow-xs">
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Megaphone className="w-4 h-4 text-blue-600" />

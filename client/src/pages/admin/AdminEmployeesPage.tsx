@@ -147,7 +147,7 @@ export function AdminEmployeesPage() {
     <div>
       <PageHeader
         title="Employees"
-        subtitle="Manage employee directory, accounts, employment status, and records"
+        subtitle="Everyone in your company — records, accounts and status."
         actions={
           <button
             type="button"
@@ -164,7 +164,7 @@ export function AdminEmployeesPage() {
       <AlertBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
 
       {/* Filters */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 mb-5 flex flex-col sm:flex-row gap-3">
+      <div className="card p-4 mb-5 flex flex-col sm:flex-row gap-3">
         <div className="relative flex-1">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
           <input
@@ -214,7 +214,7 @@ export function AdminEmployeesPage() {
       ) : employees.length === 0 ? (
         <EmptyState title="No employees found" description="Try adjusting filters or add your first employee." />
       ) : (
-        <div className="bg-white rounded-xl border border-slate-200 shadow-xs">
+        <div className="card shadow-xs">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[980px] text-sm text-left">
               <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
@@ -257,7 +257,7 @@ export function AdminEmployeesPage() {
                             <KeyRound className="w-3.5 h-3.5" /> Reset
                           </button>
                         )}
-                        <button type="button" onClick={() => navigate(`/admin/employees/${emp.id}`)} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-700 text-xs font-medium cursor-pointer">
+                        <button type="button" onClick={() => navigate(`/people/${emp.id}`)} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-700 text-xs font-medium cursor-pointer">
                           <Eye className="w-3.5 h-3.5" /> Open
                         </button>
                       </div>
@@ -394,7 +394,7 @@ export function AdminEmployeesPage() {
                 checked={form.createAccount}
                 onChange={(e) => setForm({ ...form, createAccount: e.target.checked })}
               />
-              Create Portal Login Credentials Now
+              Create login account now
             </label>
             {form.createAccount && (
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

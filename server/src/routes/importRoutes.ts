@@ -26,7 +26,7 @@ export function createImportRoutes(db: DB): Router {
   router.post('/employees/preview', requireAuth, requireStrictAdmin, async (req, res, next) => {
     try {
       const { csvText } = importSchema.pick({ csvText: true }).parse(req.body);
-      res.json({ preview: await previewEmployeeImport(db, csvText) });
+      res.json({ preview: await previewEmployeeImport(db, csvText, req.auth!.companyId) });
     } catch (err) { next(err); }
   });
 
@@ -38,6 +38,7 @@ export function createImportRoutes(db: DB): Router {
         filename: data.filename,
         createAccounts: data.createAccounts,
         rejectOnAnyError: data.rejectOnAnyError,
+        companyId: req.auth!.companyId,
         actorUserId: req.auth!.userId,
         ipAddress: req.ip || '',
       });
@@ -45,14 +46,15 @@ export function createImportRoutes(db: DB): Router {
     } catch (err) { next(err); }
   });
 
-  router.get('/employees/runs', requireAuth, requireStrictAdmin, async (_req, res) => {
+  router.get('/employees/runs', requireAuth, requireStrictAdmin, async (req, res) => {
     const runs = await db.prepare(
       `SELECT r.*, COALESCE(e.full_name, u.username) AS imported_by_name
        FROM employee_import_runs r
        LEFT JOIN users u ON u.id = r.imported_by_user_id
-       LEFT JOIN employees e ON e.user_id = u.id
+       LEFT JOIN employees e ON e.user_id = u.id AND e.company_id = r.company_id
+       WHERE r.company_id = ?
        ORDER BY r.created_at DESC LIMIT 50`
-    ).all();
+    ).all(req.auth!.companyId);
     res.json({ runs });
   });
 

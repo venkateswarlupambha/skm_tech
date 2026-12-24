@@ -84,7 +84,7 @@ export function AdminPayslipsPage() {
       <div className="mb-4"><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search payslips..." className="px-3 py-2 border border-slate-300 rounded-lg text-sm w-full sm:w-72" /></div>
 
       {loading ? <LoadingSpinner /> : payslips.length === 0 ? <EmptyState title="No payslips uploaded yet" /> : (
-        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
+        <div className="card overflow-hidden shadow-xs">
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left">
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase">

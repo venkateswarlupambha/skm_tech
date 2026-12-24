@@ -1,5 +1,5 @@
 import React from 'react';
-import { X, AlertCircle, CheckCircle2, Info, Loader2 } from 'lucide-react';
+import { X, AlertCircle, CheckCircle2, Info, Loader2, Inbox } from 'lucide-react';
 
 const BADGE_VARIANTS: Record<string, string> = {
   active: 'bg-emerald-50 text-emerald-700 border-emerald-200',
@@ -74,10 +74,10 @@ export function PageHeader({
   actions?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
-      <div>
-        <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">{title}</h1>
-        {subtitle && <p className="text-sm text-slate-500 mt-0.5">{subtitle}</p>}
+    <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3 mb-6">
+      <div className="min-w-0">
+        <h1 className="text-[22px] sm:text-[26px] leading-tight font-bold text-slate-900 tracking-tight">{title}</h1>
+        {subtitle && <p className="text-sm text-slate-500 mt-1 max-w-2xl">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
@@ -110,12 +110,12 @@ export function StatCard({
     <Tag
       type={onClick ? 'button' : undefined}
       onClick={onClick}
-      className={`text-left rounded-xl border p-4 shadow-xs transition ${toneMap[tone]} ${
-        onClick ? 'hover:shadow-md cursor-pointer' : ''
+      className={`text-left rounded-2xl border p-4 sm:p-5 shadow-[0_1px_2px_rgba(16,24,40,0.05)] transition ${toneMap[tone]} ${
+        onClick ? 'hover:shadow-[0_8px_24px_-12px_rgba(16,24,40,0.25)] hover:-translate-y-px cursor-pointer' : ''
       }`}
     >
       <div className="text-xs font-medium text-slate-500 uppercase tracking-wider">{label}</div>
-      <div className="mt-1.5 text-2xl font-bold text-slate-900">{value}</div>
+      <div className="mt-1.5 text-[26px] leading-none font-bold text-slate-900 tracking-tight">{value}</div>
       {sub && <div className="mt-1 text-xs text-slate-500">{sub}</div>}
     </Tag>
   );
@@ -152,7 +152,7 @@ export function Modal({
         aria-modal="true"
         aria-label={title}
         onClick={(e) => e.stopPropagation()}
-        className={`bg-white rounded-t-2xl sm:rounded-2xl shadow-xl border border-slate-200 w-full ${maxWidth} max-h-[92vh] flex flex-col`}
+        className={`bg-white rounded-t-3xl sm:rounded-3xl shadow-[0_24px_64px_-16px_rgba(16,24,40,0.35)] border border-slate-200 w-full ${maxWidth} max-h-[92vh] flex flex-col`}
       >
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200">
           <h3 className="text-base font-semibold text-slate-900">{title}</h3>
@@ -205,17 +205,33 @@ export function AlertBanner({
 export function LoadingSpinner({ label = 'Loading...' }: { label?: string }) {
   return (
     <div role="status" aria-live="polite" className="flex items-center justify-center py-12 text-slate-500 gap-2.5 text-sm">
-      <Loader2 className="w-5 h-5 animate-spin text-blue-600" />
+      <Loader2 className="w-5 h-5 animate-spin text-brand" />
       <span>{label}</span>
     </div>
   );
 }
 
-export function EmptyState({ title, description }: { title: string; description?: string }) {
+export function EmptyState({
+  title,
+  description,
+  action,
+}: {
+  title: string;
+  description?: string;
+  action?: React.ReactNode;
+}) {
   return (
-    <div className="text-center py-10 px-4 border border-dashed border-slate-200 rounded-xl bg-slate-50/50">
-      <div className="text-sm font-medium text-slate-700">{title}</div>
-      {description && <div className="text-xs text-slate-500 mt-1">{description}</div>}
+    <div className="text-center py-12 px-6 border border-dashed border-slate-300 rounded-2xl bg-white">
+      <div className="mx-auto mb-3 w-11 h-11 rounded-full bg-brand-soft flex items-center justify-center" aria-hidden="true">
+        <Inbox className="w-5 h-5 text-brand" />
+      </div>
+      <div className="text-sm font-semibold text-slate-800">{title}</div>
+      {description && <div className="text-sm text-slate-500 mt-1 max-w-sm mx-auto">{description}</div>}
+      {action && <div className="mt-4 flex justify-center">{action}</div>}
     </div>
   );
+}
+
+export function Skeleton({ className = '' }: { className?: string }) {
+  return <div aria-hidden="true" className={`animate-pulse rounded-xl bg-slate-200/70 ${className}`} />;
 }

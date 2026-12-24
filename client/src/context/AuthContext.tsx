@@ -12,7 +12,11 @@ interface AuthContextValue {
   refreshUser: () => Promise<void>;
   refreshPublicSettings: () => Promise<void>;
   hasPerm: (resource: string, action: string) => boolean;
-  isAdminPortalUser: boolean;
+  /** Owner/Admin/Manager: sees company-wide people management screens. */
+  canManagePeople: boolean;
+  /** Owner/Admin: company settings, billing, import. */
+  isOwnerOrAdmin: boolean;
+  signup: (input: { companyName: string; fullName: string; email: string; password: string }) => Promise<AuthUser>;
 }
 
 const DEFAULT_PUBLIC: PublicSettings = {
@@ -62,7 +66,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (colour && /^#[0-9a-fA-F]{6}$/.test(colour)) {
       document.documentElement.style.setProperty('--brand', colour);
     }
-    document.title = `${publicSettings.companyName} — Employee Management System`;
+    document.title = `${publicSettings.companyName} — People workspace`;
   }, [publicSettings.brandColor, publicSettings.companyName]);
 
   useEffect(() => {
@@ -78,7 +82,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       body: JSON.stringify({ identifier, password }),
     });
     setUser(data.user);
-    await refreshUser();
+    await Promise.all([refreshUser(), refreshPublicSettings()]);
     return data.user;
   };
 
@@ -94,15 +98,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const hasPerm = useCallback(
     (resource: string, action: string) => {
       if (!user) return false;
-      if (user.roleName === 'admin') return true;
+      if (user.roleName === 'admin' || user.roleName === 'owner') return true;
       return user.permissions.includes(`${resource}:${action}`) || user.permissions.includes(`${resource}:manage`);
     },
     [user]
   );
 
-  const isAdminPortalUser = Boolean(
-    user && (user.roleName === 'admin' || user.roleName === 'manager')
+  const canManagePeople = Boolean(
+    user && (user.roleName === 'owner' || user.roleName === 'admin' || user.roleName === 'manager')
   );
+  const isOwnerOrAdmin = Boolean(user && (user.roleName === 'owner' || user.roleName === 'admin'));
+
+  const signup = async (input: { companyName: string; fullName: string; email: string; password: string }): Promise<AuthUser> => {
+    const data = await apiFetch<{ user: AuthUser }>('/api/auth/signup', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+    setUser(data.user);
+    await Promise.all([refreshUser(), refreshPublicSettings()]);
+    return data.user;
+  };
 
   return (
     <AuthContext.Provider
@@ -116,7 +131,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         refreshUser,
         refreshPublicSettings,
         hasPerm,
-        isAdminPortalUser,
+        canManagePeople,
+        isOwnerOrAdmin,
+        signup,
       }}
     >
       {children}

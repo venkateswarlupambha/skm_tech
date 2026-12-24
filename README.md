@@ -107,15 +107,86 @@ in **Settings** and invite employees from their record page
   `HttpOnly` cookies with idle/absolute expiry; login rate-limiting + lockout.
 - Invite/reset tokens are stored only as SHA-256 hashes, expire, and are
   single-use; issuing a new link revokes previous ones.
-- RBAC (`admin` / `manager` department-scoped / `employee` self-service) is
+- RBAC (`owner` / `admin` / `manager` department-scoped / `employee`
+  self-service) is
   enforced server-side; managers cannot see NI/passport/share-code fields or
   payslips; audit logs redact secrets and identity numbers.
 - Documents/payslips are never public: Supabase bucket is private and files
   are streamed only after auth/role/ownership checks.
 
+## Multi-company SaaS & billing (Phase 3)
+
+Every company is an isolated tenant: tenant-owned tables carry `company_id`
+and all API queries (including file downloads, search, reports, approvals,
+settings/branding and notifications) are scoped to the signed-in user's
+company. Existing single-company data is migrated into a default company
+(business plan, unlimited seats, subscription `active`) on startup; the
+migration is idempotent. One login account belongs to exactly one company —
+`users.email`/`username` stay globally unique, so login needs no company
+selector. Roles/permissions are global reference data shared by all
+companies. Isolation is enforced in the application layer; enabling Postgres
+row-level security is recommended as defence-in-depth before exposing the
+database to any other client.
+
+- **Owner sign-up:** `POST /api/auth/signup {companyName, fullName, email,
+  password, brandColor?, employeeCount?}` creates the company with UK
+  defaults (departments, leave types, document categories, England & Wales
+  bank holidays, settings), an `owner` account + employee record, signs the
+  owner in, and starts a **14-day free trial, no card required** (Growth
+  plan, or Business if `employeeCount > 100`).
+- **Company API (owner/admin; billing actions owner-only):**
+  `GET/PATCH /api/company`, `GET /api/company/billing`,
+  `POST /api/company/billing/checkout {plan, interval}`,
+  `POST /api/company/billing/portal`, `PATCH /api/company/plan` (demo mode
+  only), `GET /api/company/export` (JSON, metadata only, no secrets/files),
+  `POST /api/company/deactivate {confirmCompanyName}` (owner-only; blocks
+  logins, terminates sessions, data retained — no hard delete).
+- **Public pricing:** `GET /api/billing/plans` (no auth).
+
+### Pricing (GBP per employee per month)
+
+| Plan | Annual billing | Monthly billing | Employees |
+| --- | ---: | ---: | --- |
+| Starter | £3.99 | £4.79 | up to 25 |
+| Growth | £6.99 | £8.39 | up to 100 |
+| Business | £10.99 | £13.19 | unlimited |
+
+Annual billing is charged once a year (rate × 12 × seats); monthly is +20%.
+Seat caps are enforced when adding employees (create/import/convert).
+`past_due` is a grace period (existing staff keep working); a canceled
+subscription or expired trial blocks adding employees but never deletes data
+or blocks logins. Plan constants live in `server/src/config/plans.ts`.
+
+### Stripe setup (live billing)
+
+Billing runs in **demo mode** until `STRIPE_SECRET_KEY` is set: checkout and
+portal are local, clearly-labelled mocks (`demoMode: true` in API responses)
+that activate/cancel subscriptions locally and generate demo invoices — no
+payment is taken. To go live:
+
+1. In the Stripe Dashboard create three Products (Starter/Growth/Business),
+   each with two recurring GBP Prices, per-unit (per-employee) pricing:
+   monthly £4.79/£8.39/£13.19 and yearly £47.88/£83.88/£131.88
+   (= £3.99/£6.99/£10.99 × 12).
+2. Set env vars (see `.env.example`): `STRIPE_SECRET_KEY`,
+   `STRIPE_PRICE_STARTER_MONTHLY`, `STRIPE_PRICE_STARTER_ANNUAL`,
+   `STRIPE_PRICE_GROWTH_MONTHLY`, `STRIPE_PRICE_GROWTH_ANNUAL`,
+   `STRIPE_PRICE_BUSINESS_MONTHLY`, `STRIPE_PRICE_BUSINESS_ANNUAL`, and
+   `APP_PUBLIC_URL` (used for Checkout success/cancel and Portal return).
+3. Add a webhook endpoint `https://<your-domain>/api/billing/webhook`
+   subscribed to `checkout.session.completed`,
+   `customer.subscription.updated`, `customer.subscription.deleted`,
+   `invoice.paid`, `invoice.payment_failed`; put its signing secret in
+   `STRIPE_WEBHOOK_SECRET`. Signatures are verified against the raw body and
+   events are idempotent.
+4. Activate the Customer Portal in Stripe (Settings → Billing → Customer
+   portal) so owners can update cards, view invoices and cancel.
+5. Test with Stripe test mode keys and card `4242 4242 4242 4242` before
+   switching to live keys. Never commit or share secret keys.
+
+
 ## Roadmap direction
 
-Multi-company SaaS (owner sign-up, per-company tenancy with row-level
-security), candidate/interview pipeline, historical-data import wizard,
-e-signature for contracts, and optional 2FA. Payroll calculation/HMRC RTI
+Postgres row-level security as defence-in-depth, e-signature for contracts,
+and optional 2FA (TOTP not yet implemented). Payroll calculation/HMRC RTI
 is intentionally out of scope — payslips are uploaded and published.

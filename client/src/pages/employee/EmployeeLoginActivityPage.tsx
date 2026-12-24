@@ -25,11 +25,11 @@ export function EmployeeLoginActivityPage() {
 
   return (
     <div>
-      <PageHeader title="My Login Activity" subtitle={`Your personal portal sign-in and session history (${timezone})`} />
+      <PageHeader title="My Login Activity" subtitle={`Your personal sign-in and session history (${timezone})`} />
       <AlertBanner type="error" message={error} onDismiss={() => setError(null)} />
       <div className="mb-4"><input value={search} onChange={(e)=>setSearch(e.target.value)} placeholder="Search..." className="px-3 py-2 border border-slate-300 rounded-lg text-sm w-full sm:w-72" /></div>
       {loading ? <LoadingSpinner /> : events.length === 0 ? <EmptyState title="No login events recorded" /> : (
-        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
+        <div className="card overflow-hidden shadow-xs">
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left">
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase">

@@ -148,7 +148,7 @@ export function AdminLeavePage() {
       </div>
 
       {loading ? <LoadingSpinner /> : (
-        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
+        <div className="card overflow-hidden shadow-xs">
           {tab === 'requests' && (
             <div className="overflow-x-auto">
               <table className="w-full text-xs text-left">

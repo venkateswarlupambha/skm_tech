@@ -62,7 +62,7 @@ export function createTaskRoutes(db: DB, config: AppConfig): Router {
         .prepare(
         `SELECT ta.task_id, e.id AS employee_id, e.full_name, e.employee_code, e.user_id
          FROM task_assignments ta
-         JOIN employees e ON e.id = ta.employee_id
+         JOIN employees e ON e.id = ta.employee_id AND e.company_id = ta.company_id
          WHERE ta.task_id IN (${ids})`
       )
       .all() as Array<{ task_id: number; employee_id: number; full_name: string; employee_code: string; user_id: number | null }>;
@@ -71,8 +71,8 @@ export function createTaskRoutes(db: DB, config: AppConfig): Router {
         .prepare(
         `SELECT tc.*, COALESCE(e.full_name, u.username) AS author_name
          FROM task_comments tc
-         JOIN users u ON u.id = tc.user_id
-         LEFT JOIN employees e ON e.user_id = u.id
+         JOIN users u ON u.id = tc.user_id AND u.company_id = tc.company_id
+         LEFT JOIN employees e ON e.user_id = u.id AND e.company_id = tc.company_id
          WHERE tc.task_id IN (${ids})
          ORDER BY tc.created_at ASC`
       )
@@ -97,11 +97,11 @@ export function createTaskRoutes(db: DB, config: AppConfig): Router {
         `SELECT t.*, d.name AS department_name
          FROM tasks t
          JOIN task_assignments ta ON ta.task_id = t.id
-         LEFT JOIN departments d ON d.id = t.department_id
-         WHERE ta.employee_id = ?
+         LEFT JOIN departments d ON d.id = t.department_id AND d.company_id = t.company_id
+         WHERE t.company_id = ? AND ta.employee_id = ?
          ORDER BY CASE WHEN t.status = 'completed' THEN 1 ELSE 0 END ASC, t.due_date ASC, t.id DESC`
       )
-      .all(auth.employeeId) as Array<Record<string, unknown> & { id: number }>;
+      .all(auth.companyId, auth.employeeId) as Array<Record<string, unknown> & { id: number }>;
 
     res.json({ tasks: await hydrateTasks(rows) });
   });
@@ -112,8 +112,8 @@ export function createTaskRoutes(db: DB, config: AppConfig): Router {
     const scope = await getManagedEmployeeScope(db, auth);
     const { status, priority, employeeId, departmentId } = req.query;
 
-    const conditions = ['1=1'];
-    const params: (string | number)[] = [];
+    const conditions = ['t.company_id = ?'];
+    const params: (string | number)[] = [auth.companyId];
     if (status && typeof status === 'string' && status !== 'all') {
       conditions.push('t.status = ?');
       params.push(status);
@@ -178,9 +178,22 @@ export function createTaskRoutes(db: DB, config: AppConfig): Router {
       let empIds = data.assigneeIds;
       if (empIds.length === 0 && data.departmentId) {
         empIds = (
-          await db.prepare(`SELECT id FROM employees WHERE department_id = ? AND employment_status = 'active'`)
-            .all(data.departmentId) as { id: number }[]
+          await db.prepare(`SELECT id FROM employees WHERE company_id = ? AND department_id = ? AND employment_status = 'active'`)
+            .all(req.auth!.companyId, data.departmentId) as { id: number }[]
         ).map((e) => e.id);
+      }
+      if (empIds.length > 0) {
+        const inCompany = await db.prepare(
+          `SELECT id FROM employees WHERE company_id = ? AND id IN (${empIds.map(() => '?').join(',')})`
+        ).all(req.auth!.companyId, ...empIds) as { id: number }[];
+        if (inCompany.length !== new Set(empIds).size) {
+          res.status(400).json({ error: 'One or more assignees are not in your company' });
+          return;
+        }
+      }
+      if (data.departmentId) {
+        const dept = await db.prepare(`SELECT id FROM departments WHERE id = ? AND company_id = ?`).get(data.departmentId, req.auth!.companyId);
+        if (!dept) { res.status(400).json({ error: 'Department not found in your company' }); return; }
       }
 
       const now = nowIso();
@@ -190,10 +203,11 @@ export function createTaskRoutes(db: DB, config: AppConfig): Router {
       const taskId = await withTransaction(db, async () => {
         const r = await db
         .prepare(
-            `INSERT INTO tasks (title, description, priority, status, due_date, reminder_at, department_id, attachment_path, attachment_name, created_by_user_id, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            `INSERT INTO tasks (company_id, title, description, priority, status, due_date, reminder_at, department_id, attachment_path, attachment_name, created_by_user_id, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
           )
           .run(
+            req.auth!.companyId,
             data.title,
             data.description,
             data.priority,
@@ -208,19 +222,20 @@ export function createTaskRoutes(db: DB, config: AppConfig): Router {
             now
           );
         const tid = Number(r.lastInsertRowid);
-        const insAss = await db.prepare(`INSERT INTO task_assignments (task_id, employee_id, assigned_at) VALUES (?, ?, ?) ON CONFLICT (task_id, employee_id) DO NOTHING`);
+        const insAss = await db.prepare(`INSERT INTO task_assignments (company_id, task_id, employee_id, assigned_at) VALUES (?, ?, ?, ?) ON CONFLICT (task_id, employee_id) DO NOTHING`);
         for (const eid of empIds) {
-          await insAss.run(tid, eid, now);
+          await insAss.run(req.auth!.companyId, tid, eid, now);
         }
 
         if (empIds.length > 0) {
           const users = await db
-        .prepare(`SELECT user_id FROM employees WHERE id IN (${empIds.join(',')}) AND user_id IS NOT NULL`)
-            .all() as { user_id: number }[];
+        .prepare(`SELECT user_id FROM employees WHERE company_id = ? AND id IN (${empIds.join(',')}) AND user_id IS NOT NULL`)
+            .all(req.auth!.companyId) as { user_id: number }[];
           await notifyUsers(
             db,
             users.map((u) => u.user_id),
             {
+              companyId: req.auth!.companyId,
               category: 'task',
               title: 'New Task Assigned',
               message: `You were assigned "${data.title}" (${data.priority} priority).`,
@@ -274,8 +289,8 @@ export function createTaskRoutes(db: DB, config: AppConfig): Router {
 
       const placeholders = empIds.map(() => '?').join(',');
       const active = await db
-        .prepare(`SELECT id FROM employees WHERE id IN (${placeholders}) AND employment_status = 'active'`)
-        .all(...empIds) as { id: number }[];
+        .prepare(`SELECT id FROM employees WHERE company_id = ? AND id IN (${placeholders}) AND employment_status = 'active'`)
+        .all(auth.companyId, ...empIds) as { id: number }[];
       if (active.length !== empIds.length) {
         const found = new Set(active.map((e) => e.id));
         res.status(400).json({ error: `Unknown or inactive employee(s): ${empIds.filter((id) => !found.has(id)).join(', ')}` });
@@ -289,15 +304,16 @@ export function createTaskRoutes(db: DB, config: AppConfig): Router {
       const ids = await withTransaction(db, async (tx) => {
         const created: number[] = [];
         const insTask = tx.prepare(
-          `INSERT INTO tasks (title, description, priority, status, due_date, department_id, created_by_user_id, created_at, updated_at)
-           VALUES (?, ?, ?, 'to_do', ?, ?, ?, ?, ?)`
+          `INSERT INTO tasks (company_id, title, description, priority, status, due_date, department_id, created_by_user_id, created_at, updated_at)
+           VALUES (?, ?, ?, ?, 'to_do', ?, ?, ?, ?, ?)`
         );
         const insAssignment = tx.prepare(
-          `INSERT INTO task_assignments (task_id, employee_id, assigned_at) VALUES (?, ?, ?) ON CONFLICT (task_id, employee_id) DO NOTHING`
+          `INSERT INTO task_assignments (company_id, task_id, employee_id, assigned_at) VALUES (?, ?, ?, ?) ON CONFLICT (task_id, employee_id) DO NOTHING`
         );
 
         for (const task of data.tasks) {
           const result = await insTask.run(
+            auth.companyId,
             task.title,
             task.description,
             task.priority,
@@ -309,7 +325,7 @@ export function createTaskRoutes(db: DB, config: AppConfig): Router {
           );
           const taskId = Number(result.lastInsertRowid);
           for (const empId of empIds) {
-            await insAssignment.run(taskId, empId, now);
+            await insAssignment.run(auth.companyId, taskId, empId, now);
           }
           created.push(taskId);
           await recordAudit(tx, {
@@ -323,9 +339,10 @@ export function createTaskRoutes(db: DB, config: AppConfig): Router {
         }
 
         const users = await tx
-          .prepare(`SELECT DISTINCT user_id FROM employees WHERE id IN (${placeholders}) AND user_id IS NOT NULL`)
-          .all(...empIds) as { user_id: number }[];
+          .prepare(`SELECT DISTINCT user_id FROM employees WHERE company_id = ? AND id IN (${placeholders}) AND user_id IS NOT NULL`)
+          .all(auth.companyId, ...empIds) as { user_id: number }[];
         await notifyUsers(tx, users.map((u) => u.user_id), {
+          companyId: auth.companyId,
           category: 'task',
           title: 'Monthly Tasks Assigned',
           message: `You were assigned ${created.length} task${created.length === 1 ? '' : 's'} for ${data.month}.`,
@@ -345,7 +362,7 @@ export function createTaskRoutes(db: DB, config: AppConfig): Router {
     try {
       const taskId = Number(req.params.id);
       const auth = req.auth!;
-      const task = await db.prepare(`SELECT * FROM tasks WHERE id = ?`).get(taskId) as
+      const task = await db.prepare(`SELECT * FROM tasks WHERE id = ? AND company_id = ?`).get(taskId, auth.companyId) as
         | { id: number; title: string; status: string }
         | undefined;
       if (!task) {
@@ -356,8 +373,8 @@ export function createTaskRoutes(db: DB, config: AppConfig): Router {
       const isAdmin = isAdminRole(auth.roleName) || auth.roleName === 'manager';
       if (!isAdmin) {
         const assigned = await db
-        .prepare(`SELECT 1 FROM task_assignments WHERE task_id = ? AND employee_id = ?`)
-          .get(taskId, auth.employeeId ?? -1);
+        .prepare(`SELECT 1 FROM task_assignments WHERE task_id = ? AND employee_id = ? AND company_id = ?`)
+          .get(taskId, auth.employeeId ?? -1, auth.companyId);
         if (!assigned) {
           res.status(403).json({ error: 'Access denied to this task' });
           return;
@@ -365,14 +382,14 @@ export function createTaskRoutes(db: DB, config: AppConfig): Router {
         const { status } = z
           .object({ status: z.enum(['to_do', 'in_progress', 'pending', 'completed']) })
           .parse(req.body);
-        await db.prepare(`UPDATE tasks SET status = ?, updated_at = ? WHERE id = ?`).run(status, nowIso(), taskId);
+        await db.prepare(`UPDATE tasks SET status = ?, updated_at = ? WHERE id = ? AND company_id = ?`).run(status, nowIso(), taskId, auth.companyId);
 
         await notifyAdmins(db, {
           category: 'task',
           title: 'Task Status Updated',
           message: `${auth.fullName} marked "${task.title}" as ${status.replace('_', ' ')}.`,
           linkUrl: '/admin/tasks',
-        });
+        }, auth.companyId);
 
         await recordAudit(db, {
           actorUserId: auth.userId,
@@ -408,7 +425,7 @@ export function createTaskRoutes(db: DB, config: AppConfig): Router {
             status = COALESCE(?, status),
             due_date = ?,
             updated_at = ?
-           WHERE id = ?`
+           WHERE id = ? AND company_id = ?`
         ).run(
           data.title ?? null,
           data.description ?? null,
@@ -416,26 +433,34 @@ export function createTaskRoutes(db: DB, config: AppConfig): Router {
           data.status ?? null,
           data.dueDate !== undefined ? data.dueDate : null,
           now,
-          taskId
+          taskId,
+          auth.companyId
         );
 
         if (data.assigneeIds) {
-          await db.prepare(`DELETE FROM task_assignments WHERE task_id = ?`).run(taskId);
-          const ins = await db.prepare(`INSERT INTO task_assignments (task_id, employee_id, assigned_at) VALUES (?, ?, ?) ON CONFLICT (task_id, employee_id) DO NOTHING`);
-          for (const eid of data.assigneeIds) await ins.run(taskId, eid, now);
+          const inCompany = data.assigneeIds.length === 0 ? [] : await db.prepare(
+            `SELECT id FROM employees WHERE company_id = ? AND id IN (${data.assigneeIds.map(() => '?').join(',')})`
+          ).all(auth.companyId, ...data.assigneeIds) as { id: number }[];
+          if (inCompany.length !== new Set(data.assigneeIds).size) {
+            throw Object.assign(new Error('One or more assignees are not in your company'), { status: 400 });
+          }
+          await db.prepare(`DELETE FROM task_assignments WHERE task_id = ? AND company_id = ?`).run(taskId, auth.companyId);
+          const ins = await db.prepare(`INSERT INTO task_assignments (company_id, task_id, employee_id, assigned_at) VALUES (?, ?, ?, ?) ON CONFLICT (task_id, employee_id) DO NOTHING`);
+          for (const eid of data.assigneeIds) await ins.run(auth.companyId, taskId, eid, now);
         }
 
         const users = await db
         .prepare(
             `SELECT e.user_id FROM task_assignments ta
-             JOIN employees e ON e.id = ta.employee_id
-             WHERE ta.task_id = ? AND e.user_id IS NOT NULL`
+             JOIN employees e ON e.id = ta.employee_id AND e.company_id = ta.company_id
+             WHERE ta.task_id = ? AND ta.company_id = ? AND e.user_id IS NOT NULL`
           )
-          .all(taskId) as { user_id: number }[];
+          .all(taskId, auth.companyId) as { user_id: number }[];
         await notifyUsers(
           db,
           users.map((u) => u.user_id),
           {
+            companyId: auth.companyId,
             category: 'task',
             title: 'Task Updated',
             message: `Task "${data.title || task.title}" was updated.`,
@@ -466,10 +491,12 @@ export function createTaskRoutes(db: DB, config: AppConfig): Router {
       const taskId = Number(req.params.id);
       const auth = req.auth!;
       const isAdmin = isAdminRole(auth.roleName) || auth.roleName === 'manager';
+      const taskRow = await db.prepare(`SELECT id FROM tasks WHERE id = ? AND company_id = ?`).get(taskId, auth.companyId);
+      if (!taskRow) { res.status(404).json({ error: 'Task not found' }); return; }
       if (!isAdmin) {
         const assigned = await db
-        .prepare(`SELECT 1 FROM task_assignments WHERE task_id = ? AND employee_id = ?`)
-          .get(taskId, auth.employeeId ?? -1);
+        .prepare(`SELECT 1 FROM task_assignments WHERE task_id = ? AND employee_id = ? AND company_id = ?`)
+          .get(taskId, auth.employeeId ?? -1, auth.companyId);
         if (!assigned) {
           res.status(403).json({ error: 'Access denied' });
           return;
@@ -479,9 +506,9 @@ export function createTaskRoutes(db: DB, config: AppConfig): Router {
       const attPath = req.file ? getRelativeStoragePath(config.storageDir, req.file.path) : null;
       const attName = req.file ? req.file.originalname : null;
       await db.prepare(
-        `INSERT INTO task_comments (task_id, user_id, comment, attachment_path, attachment_name, created_at)
-         VALUES (?, ?, ?, ?, ?, ?)`
-      ).run(taskId, auth.userId, comment, attPath, attName, nowIso());
+        `INSERT INTO task_comments (company_id, task_id, user_id, comment, attachment_path, attachment_name, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      ).run(auth.companyId, taskId, auth.userId, comment, attPath, attName, nowIso());
       res.status(201).json({ ok: true });
     } catch (err) {
       next(err);
@@ -496,7 +523,7 @@ export function createTaskRoutes(db: DB, config: AppConfig): Router {
     const isAdmin = isAdminRole(auth.roleName) || auth.roleName === 'manager';
 
     if (type === 'task') {
-      const task = await db.prepare(`SELECT id, attachment_path, attachment_name FROM tasks WHERE id = ?`).get(id) as
+      const task = await db.prepare(`SELECT id, attachment_path, attachment_name FROM tasks WHERE id = ? AND company_id = ?`).get(id, auth.companyId) as
         | { id: number; attachment_path: string | null; attachment_name: string | null }
         | undefined;
       if (!task?.attachment_path) {
@@ -505,8 +532,8 @@ export function createTaskRoutes(db: DB, config: AppConfig): Router {
       }
       if (!isAdmin) {
         const assigned = await db
-        .prepare(`SELECT 1 FROM task_assignments WHERE task_id = ? AND employee_id = ?`)
-          .get(task.id, auth.employeeId ?? -1);
+        .prepare(`SELECT 1 FROM task_assignments WHERE task_id = ? AND employee_id = ? AND company_id = ?`)
+          .get(task.id, auth.employeeId ?? -1, auth.companyId);
         if (!assigned) {
           res.status(403).json({ error: 'Access denied' });
           return;
@@ -516,7 +543,7 @@ export function createTaskRoutes(db: DB, config: AppConfig): Router {
       return;
     }
 
-    const comment = await db.prepare(`SELECT task_id, attachment_path, attachment_name FROM task_comments WHERE id = ?`).get(id) as
+    const comment = await db.prepare(`SELECT task_id, attachment_path, attachment_name FROM task_comments WHERE id = ? AND company_id = ?`).get(id, auth.companyId) as
       | { task_id: number; attachment_path: string | null; attachment_name: string | null }
       | undefined;
     if (!comment?.attachment_path) {
@@ -525,8 +552,8 @@ export function createTaskRoutes(db: DB, config: AppConfig): Router {
     }
     if (!isAdmin) {
       const assigned = await db
-        .prepare(`SELECT 1 FROM task_assignments WHERE task_id = ? AND employee_id = ?`)
-        .get(comment.task_id, auth.employeeId ?? -1);
+        .prepare(`SELECT 1 FROM task_assignments WHERE task_id = ? AND employee_id = ? AND company_id = ?`)
+        .get(comment.task_id, auth.employeeId ?? -1, auth.companyId);
       if (!assigned) {
         res.status(403).json({ error: 'Access denied' });
         return;
@@ -537,7 +564,7 @@ export function createTaskRoutes(db: DB, config: AppConfig): Router {
 
   router.delete('/:id', requireAuth, requireAdmin, requirePermission('tasks', 'delete'), async (req, res) => {
     const id = Number(req.params.id);
-    await db.prepare(`DELETE FROM tasks WHERE id = ?`).run(id);
+    await db.prepare(`DELETE FROM tasks WHERE id = ? AND company_id = ?`).run(id, req.auth!.companyId);
     await recordAudit(db, {
       actorUserId: req.auth!.userId,
       action: 'TASK_DELETED',

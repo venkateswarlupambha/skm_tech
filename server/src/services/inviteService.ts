@@ -23,14 +23,17 @@ export async function createAccountLink(
      WHERE user_id = ? AND purpose = ? AND used_at IS NULL AND revoked_at IS NULL`
   ).run(now, opts.userId, opts.purpose);
   const token = crypto.randomBytes(32).toString('base64url');
+  const owner = await db.prepare(`SELECT company_id FROM users WHERE id = ?`).get(opts.userId) as { company_id: number } | undefined;
   await db.prepare(
-    `INSERT INTO account_invites (user_id, employee_id, purpose, token_hash, expires_at, created_by_user_id, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`
-  ).run(opts.userId, opts.employeeId ?? null, opts.purpose, hashToken(token), expiresAt, opts.createdByUserId ?? null, now);
+    `INSERT INTO account_invites (company_id, user_id, employee_id, purpose, token_hash, expires_at, created_by_user_id, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(owner?.company_id ?? 0, opts.userId, opts.employeeId ?? null, opts.purpose, hashToken(token), expiresAt, opts.createdByUserId ?? null, now);
   return { token, expiresAt };
 }
 
 export interface ValidInvite {
+  companyId: number;
+  companyStatus: string;
   id: number;
   userId: number;
   employeeId: number | null;
@@ -45,10 +48,11 @@ export interface ValidInvite {
 export async function findValidInvite(db: DB, token: string): Promise<ValidInvite | null> {
   if (!token || token.length < 20 || token.length > 200) return null;
   const row = await db.prepare(
-    `SELECT ai.id, ai.user_id, ai.employee_id, ai.purpose, ai.expires_at, ai.used_at, ai.revoked_at,
-            u.username, u.email, u.status AS user_status, e.full_name
+    `SELECT ai.id, ai.company_id, ai.user_id, ai.employee_id, ai.purpose, ai.expires_at, ai.used_at, ai.revoked_at,
+            u.username, u.email, u.status AS user_status, e.full_name, c.status AS company_status
      FROM account_invites ai
      JOIN users u ON u.id = ai.user_id
+     JOIN companies c ON c.id = ai.company_id
      LEFT JOIN employees e ON e.user_id = u.id
      WHERE ai.token_hash = ?`
   ).get(hashToken(token)) as Record<string, unknown> | undefined;
@@ -56,6 +60,8 @@ export async function findValidInvite(db: DB, token: string): Promise<ValidInvit
   if (row.used_at || row.revoked_at) return null;
   if (String(row.expires_at) <= nowIso()) return null;
   return {
+    companyId: Number(row.company_id),
+    companyStatus: String(row.company_status),
     id: Number(row.id),
     userId: Number(row.user_id),
     employeeId: row.employee_id != null ? Number(row.employee_id) : null,

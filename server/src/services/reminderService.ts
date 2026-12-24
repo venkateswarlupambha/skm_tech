@@ -7,6 +7,7 @@ import { notifyAdmins, notifyUser } from './notificationService.js';
 import { recordAudit } from './auditService.js';
 
 export interface DueReminder {
+  companyId: number;
   reminderType: 'visa_expiry' | 'passport_expiry' | 'probation_end' | 'document_expiry';
   employeeId: number;
   employeeName: string;
@@ -39,26 +40,28 @@ function windowFor(daysUntil: number): number | null {
  * Pure read — safe to call for a preview. Windows: 90 / 30 / 7 days and
  * overdue, each sent at most once per employee + due date (reminder_log).
  */
-export async function findDueReminders(db: DB, today = new Date().toISOString().slice(0, 10)): Promise<DueReminder[]> {
+export async function findDueReminders(db: DB, today = new Date().toISOString().slice(0, 10), companyId?: number | null): Promise<DueReminder[]> {
   const horizon = new Date(new Date(`${today}T00:00:00Z`).getTime() + 90 * 86400000).toISOString().slice(0, 10);
+  const companyFilter = companyId != null ? 'AND company_id = ?' : '';
+  const companyParams = companyId != null ? [companyId] : [];
   const employees = await db.prepare(
-    `SELECT id, full_name, employee_code, email, user_id, visa_type, visa_expiry_date,
+    `SELECT id, company_id, full_name, employee_code, email, user_id, visa_type, visa_expiry_date,
             passport_expiry_date, probation_end_date
      FROM employees
-     WHERE employment_status = 'active'
+     WHERE employment_status = 'active' ${companyFilter}
        AND ((visa_expiry_date IS NOT NULL AND visa_expiry_date <= ?)
          OR (passport_expiry_date IS NOT NULL AND passport_expiry_date <= ?)
          OR (probation_end_date IS NOT NULL AND probation_end_date <= ?))`
-  ).all(horizon, horizon, horizon) as Array<Record<string, unknown>>;
+  ).all(...companyParams, horizon, horizon, horizon) as Array<Record<string, unknown>>;
 
   const docs = await db.prepare(
-    `SELECT d.id, d.title, d.expiry_date, e.id AS employee_id, e.full_name, e.employee_code, e.email, e.user_id
-     FROM documents d JOIN employees e ON e.id = d.owner_employee_id
+    `SELECT d.id, d.company_id, d.title, d.expiry_date, e.id AS employee_id, e.full_name, e.employee_code, e.email, e.user_id
+     FROM documents d JOIN employees e ON e.id = d.owner_employee_id AND e.company_id = d.company_id
      WHERE e.employment_status = 'active' AND d.expiry_date IS NOT NULL AND d.expiry_date <= ?
-       AND d.verification_status != 'expired'`
-  ).all(horizon) as Array<Record<string, unknown>>;
+       AND d.verification_status != 'expired' ${companyId != null ? 'AND d.company_id = ?' : ''}`
+  ).all(horizon, ...companyParams) as Array<Record<string, unknown>>;
 
-  const sentRows = await db.prepare(`SELECT reminder_type, employee_id, due_date, window_days FROM reminder_log`).all() as
+  const sentRows = await db.prepare(`SELECT reminder_type, employee_id, due_date, window_days FROM reminder_log ${companyId != null ? 'WHERE company_id = ?' : ''}`).all(...companyParams) as
     Array<{ reminder_type: string; employee_id: number; due_date: string; window_days: number }>;
   const sentKeys = new Set(sentRows.map((r) => `${r.reminder_type}|${r.employee_id}|${r.due_date}|${r.window_days}`));
 
@@ -71,6 +74,7 @@ export async function findDueReminders(db: DB, today = new Date().toISOString().
     if (windowDays === null) return;
     const employeeId = Number(emp.id ?? emp.employee_id);
     out.push({
+      companyId: Number(emp.company_id),
       reminderType,
       employeeId,
       employeeName: String(emp.full_name),
@@ -126,10 +130,16 @@ export function buildReminderEmail(companyName: string, r: DueReminder): Outgoin
  * in-app notification to the employee and to admins, and a reminder_log
  * row so the same window is never sent twice.
  */
-export async function runReminders(db: DB, config: AppConfig, actorUserId: number) {
-  const settings = await getAllSettings(db);
-  const companyName = String(settings.company_name || 'Your company');
-  const due = await findDueReminders(db);
+export async function runReminders(db: DB, config: AppConfig, actorUserId: number, companyId?: number | null) {
+  const due = await findDueReminders(db, undefined, companyId);
+  const companyNames = new Map<number, string>();
+  const companyNameFor = async (cid: number) => {
+    if (!companyNames.has(cid)) {
+      const settings = await getAllSettings(db, cid);
+      companyNames.set(cid, String(settings.company_name || 'Your company'));
+    }
+    return companyNames.get(cid)!;
+  };
   const toSend = due.filter((r) => !r.alreadySent);
   const prepared: OutgoingEmail[] = [];
   let emailed = 0;
@@ -137,7 +147,7 @@ export async function runReminders(db: DB, config: AppConfig, actorUserId: numbe
   for (const r of toSend) {
     let status = 'notified';
     if (r.employeeEmail) {
-      const email = buildReminderEmail(companyName, r);
+      const email = buildReminderEmail(await companyNameFor(r.companyId), r);
       const result = await sendEmail(config, email);
       if (result.sent) { emailed++; status = 'emailed'; }
       else if (result.prepared) { prepared.push(result.prepared); status = 'prepared'; }
@@ -153,14 +163,15 @@ export async function runReminders(db: DB, config: AppConfig, actorUserId: numbe
       category: 'reminder',
       title: `Reminder: ${r.employeeName} (${r.employeeCode})`,
       message: r.label, linkUrl: `/admin/employees/${r.employeeId}`,
-    });
+    }, r.companyId);
     await db.prepare(
-      `INSERT INTO reminder_log (reminder_type, employee_id, due_date, window_days, channel, status, details, created_at)
-       VALUES (?, ?, ?, ?, 'email', ?, ?, ?) ON CONFLICT (reminder_type, employee_id, due_date, window_days) DO NOTHING`
-    ).run(r.reminderType, r.employeeId, r.dueDate, r.windowDays, status, r.label, nowIso());
+      `INSERT INTO reminder_log (company_id, reminder_type, employee_id, due_date, window_days, channel, status, details, created_at)
+       VALUES (?, ?, ?, ?, ?, 'email', ?, ?, ?) ON CONFLICT (reminder_type, employee_id, due_date, window_days) DO NOTHING`
+    ).run(r.companyId, r.reminderType, r.employeeId, r.dueDate, r.windowDays, status, r.label, nowIso());
   }
 
   await recordAudit(db, {
+    companyId: companyId ?? undefined,
     actorUserId, action: 'REMINDERS_RUN', entityType: 'system',
     details: `Reminder run: ${toSend.length} sent/prepared (${emailed} emailed, ${prepared.length} prepared for manual sending), ${due.length - toSend.length} already sent for their window`,
   });

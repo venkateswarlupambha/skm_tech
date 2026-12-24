@@ -331,7 +331,7 @@ export function AdminCalendarPage() {
   return (
     <div>
       <PageHeader
-        title="Calendar & Rota Management"
+        title="Calendar & rota"
         subtitle="Schedule shifts across past, current, and future years with recurring rules and conflict checks"
         actions={
           <div className="flex flex-wrap gap-2">
@@ -355,7 +355,7 @@ export function AdminCalendarPage() {
       <AlertBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
 
       {/* Multi-Year Navigation & Filters */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 mb-5 space-y-3">
+      <div className="card p-4 mb-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-1.5">
             <button type="button" onClick={() => setYear((y) => y - 1)} className="cursor-pointer px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-medium hover:bg-slate-50">
@@ -466,7 +466,7 @@ export function AdminCalendarPage() {
         </div>
       )}
 
-      <div className="bg-white rounded-xl border border-slate-200 p-3 mb-4 flex flex-wrap gap-3 text-[11px]">
+      <div className="card p-3 mb-4 flex flex-wrap gap-3 text-[11px]">
         <span className="font-semibold text-slate-600">Legend:</span>
         <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-blue-600" /> Scheduled</span>
         <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-emerald-600" /> Completed</span>
@@ -479,7 +479,7 @@ export function AdminCalendarPage() {
       {loading ? (
         <LoadingSpinner />
       ) : (
-        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
+        <div className="card overflow-hidden shadow-xs">
           <div className="grid grid-cols-7 bg-slate-50 border-b border-slate-200 text-center text-xs font-semibold text-slate-600 py-2">
             {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => <div key={d}>{d}</div>)}
           </div>

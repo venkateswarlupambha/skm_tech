@@ -26,42 +26,42 @@ const SECTIONS: Array<{
 }> = [
   {
     key: 'leave', title: 'Leave requests', hint: 'Waiting for approval', icon: CalendarOff,
-    link: '/admin/leave', linkLabel: 'Review leave',
+    link: '/leave', linkLabel: 'Review leave',
     describe: (r) => `${r.leave_type} • ${formatUkDate(String(r.start_date))} – ${formatUkDate(String(r.end_date))} (${r.total_days} day(s))`,
   },
   {
     key: 'documents', title: 'Documents to verify', hint: 'Right-to-work and supporting documents', icon: FileCheck2,
-    link: '/admin/verification', linkLabel: 'Verify documents',
+    link: '/verification', linkLabel: 'Verify documents',
     describe: (r) => `${r.title}${r.category_name ? ` • ${r.category_name}` : ''} • ${String(r.verification_status).replace(/_/g, ' ')}`,
   },
   {
     key: 'corrections', title: 'Attendance corrections', hint: 'Clock-in/out fixes to review', icon: Clock,
-    link: '/admin/attendance', linkLabel: 'Review attendance',
+    link: '/attendance', linkLabel: 'Review attendance',
     describe: (r) => `${formatUkDate(String(r.attendance_date))} • ${r.reason}`,
   },
   {
     key: 'swaps', title: 'Shift swap requests', hint: 'Rota changes to approve', icon: RefreshCw,
-    link: '/admin/calendar', linkLabel: 'Open rota',
+    link: '/calendar', linkLabel: 'Open rota',
     describe: (r) => `Swap with ${r.target_name || 'anyone'}${r.reason ? ` • ${r.reason}` : ''}`,
   },
   {
     key: 'support', title: 'Support tickets', hint: 'Open employee queries', icon: LifeBuoy,
-    link: '/admin/support', linkLabel: 'Open support',
+    link: '/support', linkLabel: 'Open support',
     describe: (r) => `${r.ticket_number} • ${r.subject} (${r.priority})`,
   },
   {
     key: 'overdueTasks', title: 'Overdue tasks', hint: 'Past their due date', icon: CheckSquare,
-    link: '/admin/tasks', linkLabel: 'Open tasks',
+    link: '/tasks', linkLabel: 'Open tasks',
     describe: (r) => `${r.title} • due ${formatUkDate(String(r.due_date))} (${r.priority})`,
   },
   {
     key: 'onboarding', title: 'Onboarding in progress', hint: 'New starters with checklist items left', icon: UserPlus,
-    link: '/admin/hiring', linkLabel: 'Open onboarding',
+    link: '/hiring', linkLabel: 'Open onboarding',
     describe: (r) => `Started ${formatUkDate(String(r.start_date))} • ${r.pending_items} required item(s) left`,
   },
   {
     key: 'expiries', title: 'Right-to-work / visa / passport expiries', hint: 'Expiring within 90 days — check and re-verify', icon: ShieldAlert,
-    link: '/admin/verification', linkLabel: 'Check verification',
+    link: '/verification', linkLabel: 'Check verification',
     describe: (r) =>
       [
         r.visa_expiry_date ? `Visa (${r.visa_type || 'type not recorded'}) expires ${formatUkDate(String(r.visa_expiry_date))}` : null,
@@ -71,12 +71,12 @@ const SECTIONS: Array<{
   },
   {
     key: 'probation', title: 'Probation ending soon', hint: 'Probation ends within 30 days (or already passed) — book the review', icon: CalendarClock,
-    link: '/admin/employees', linkLabel: 'Open employees',
+    link: '/people', linkLabel: 'Open employees',
     describe: (r) => `Started ${formatUkDate(String(r.start_date))} • probation ends ${formatUkDate(String(r.probation_end_date))}`,
   },
   {
     key: 'interviews', title: 'Interviews in the next 7 days', hint: 'Scheduled candidate interviews', icon: UserPlus,
-    link: '/admin/hiring', linkLabel: 'Open hiring pipeline',
+    link: '/hiring', linkLabel: 'Open hiring pipeline',
     describe: (r) => `${r.title} • ${r.job_title || ''} • ${String(r.interview_type).replace(/_/g, ' ')} • ${formatDateTime(String(r.scheduled_at))}${r.interviewers ? ` • with ${r.interviewers}` : ''}`,
   },
 ];
@@ -90,7 +90,7 @@ export function AdminApprovalsPage() {
   const [prepared, setPrepared] = useState<Array<{ to: string; subject: string; text: string }>>([]);
   const navigate = useNavigate();
   const { user } = useAuth();
-  const isAdmin = user?.roleName === 'admin';
+  const isAdmin = (user?.roleName === 'admin' || user?.roleName === 'owner');
 
   // Inline approve/reject using the existing review endpoints.
   const act = async (sectionKey: string, row: Row, decision: 'approved' | 'rejected') => {
@@ -161,7 +161,7 @@ export function AdminApprovalsPage() {
   return (
     <div>
       <PageHeader
-        title="Approvals Centre"
+        title="Approvals"
         subtitle="Everything waiting on you, in one place — leave, documents, rota, support and compliance expiries"
         actions={
           <div className="flex flex-wrap gap-2">
@@ -205,7 +205,7 @@ export function AdminApprovalsPage() {
             if (rows.length === 0) return null;
             const Icon = section.icon;
             return (
-              <section key={section.key} className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden" aria-label={section.title}>
+              <section key={section.key} className="card shadow-xs overflow-hidden" aria-label={section.title}>
                 <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-slate-100">
                   <div className="flex items-center gap-2.5">
                     <span className="w-8 h-8 rounded-lg bg-blue-50 text-brand flex items-center justify-center"><Icon className="w-4 h-4" /></span>
@@ -224,7 +224,7 @@ export function AdminApprovalsPage() {
                       <div className="min-w-0">
                         <button
                           type="button"
-                          onClick={() => (section.key === 'interviews' ? navigate('/admin/hiring') : r.employee_id && navigate(`/admin/employees/${r.employee_id}`))}
+                          onClick={() => (section.key === 'interviews' ? navigate('/hiring') : r.employee_id && navigate(`/people/${r.employee_id}`))}
                           className="text-sm font-medium text-slate-900 hover:text-brand hover:underline text-left"
                         >
                           {String(r.employee_name || 'Company')}

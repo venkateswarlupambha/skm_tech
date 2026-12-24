@@ -90,7 +90,7 @@ export function AdminImportPage() {
       <AlertBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <section className="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-4 shadow-xs" aria-label="CSV input">
+        <section className="lg:col-span-2 card p-4 shadow-xs" aria-label="CSV input">
           <h2 className="text-sm font-semibold text-slate-900 mb-1">1. Paste or upload your CSV</h2>
           <p className="text-xs text-slate-500 mb-3">
             Required columns: <strong>full_name</strong>, <strong>email</strong>, <strong>start_date</strong>.
@@ -140,7 +140,7 @@ export function AdminImportPage() {
           </div>
         </section>
 
-        <aside className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs h-fit" aria-label="How it works">
+        <aside className="card p-4 shadow-xs h-fit" aria-label="How it works">
           <h2 className="text-sm font-semibold text-slate-900 mb-2">How it works</h2>
           <ol className="list-decimal ml-4 space-y-2 text-xs text-slate-600">
             <li><strong>Dry-run first.</strong> Every row is checked — duplicates, bad dates, unknown departments — and nothing is saved.</li>
@@ -153,7 +153,7 @@ export function AdminImportPage() {
       </div>
 
       {preview && (
-        <section className="mt-6 bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden" aria-label="Import preview">
+        <section className="mt-6 card shadow-xs overflow-hidden" aria-label="Import preview">
           <div className="px-4 py-3 border-b border-slate-100 flex flex-wrap items-center gap-3">
             <h2 className="text-sm font-semibold text-slate-900">Dry-run report</h2>
             <span className="text-xs text-slate-500">{preview.totalRows} row(s) • {preview.validRows} valid • {preview.errorRows} with errors</span>
@@ -201,7 +201,7 @@ export function AdminImportPage() {
               {result.employees.map((e) => (
                 <li key={e.id} className="py-2 flex flex-wrap items-center justify-between gap-2 text-sm">
                   <span><strong>{e.fullName}</strong> ({e.employeeCode}) • {e.email}{e.username ? ` • username: ${e.username}` : ''}</span>
-                  <button type="button" onClick={() => navigate(`/admin/employees/${e.id}`)} className="text-xs font-semibold text-brand hover:underline">
+                  <button type="button" onClick={() => navigate(`/people/${e.id}`)} className="text-xs font-semibold text-brand hover:underline">
                     Open record
                   </button>
                 </li>

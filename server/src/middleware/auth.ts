@@ -11,7 +11,12 @@ export interface AuthUser {
   username: string;
   email: string;
   roleId: number;
-  roleName: 'admin' | 'manager' | 'employee' | string;
+  roleName: 'owner' | 'admin' | 'manager' | 'employee' | string;
+  companyId: number;
+  companyName: string;
+  companySlug: string;
+  companyPlan: string;
+  companyStatus: string;
   roleDisplayName: string;
   employeeId: number | null;
   employeeCode: string | null;
@@ -29,12 +34,17 @@ declare global {
   }
 }
 
+/** Owner is admin-level plus company/billing management. */
 export function isAdminRole(roleName: string): boolean {
-  return roleName === 'admin';
+  return roleName === 'admin' || roleName === 'owner';
+}
+
+export function isOwnerRole(roleName: string): boolean {
+  return roleName === 'owner';
 }
 
 export function hasPermission(user: AuthUser, resource: string, action: string): boolean {
-  if (user.roleName === 'admin') return true;
+  if (isAdminRole(user.roleName)) return true;
   return user.permissions.has(`${resource}:${action}`) || user.permissions.has(`${resource}:manage`);
 }
 
@@ -49,14 +59,17 @@ export function authenticateSession(db: DB, config: AppConfig) {
     const tokenHash = hashToken(rawToken);
     const session = await db
         .prepare(
-        `SELECT s.*, u.username, u.email, u.status AS user_status, u.role_id,
+        `SELECT s.*, u.username, u.email, u.status AS user_status, u.role_id, u.company_id,
                 r.name AS role_name, r.display_name AS role_display_name,
                 e.id AS employee_id, e.employee_code, e.full_name, e.department_id,
-                e.employment_status
+                e.employment_status,
+                c.name AS company_name, c.slug AS company_slug, c.plan AS company_plan,
+                c.status AS company_status
          FROM sessions s
          JOIN users u ON u.id = s.user_id
          JOIN roles r ON r.id = u.role_id
-         LEFT JOIN employees e ON e.user_id = u.id
+         JOIN companies c ON c.id = u.company_id
+         LEFT JOIN employees e ON e.user_id = u.id AND e.company_id = u.company_id
          WHERE s.token_hash = ?`
       )
       .get(tokenHash) as
@@ -83,6 +96,11 @@ export function authenticateSession(db: DB, config: AppConfig) {
           full_name: string | null;
           department_id: number | null;
           employment_status: string | null;
+          company_id: number;
+          company_name: string;
+          company_slug: string;
+          company_plan: string;
+          company_status: string;
         }
       | undefined;
 
@@ -109,10 +127,11 @@ export function authenticateSession(db: DB, config: AppConfig) {
       }
       await db.prepare(
         `INSERT INTO login_events (
-          user_id, employee_id, identifier_attempted, event_type, auth_method,
+          company_id, user_id, employee_id, identifier_attempted, event_type, auth_method,
           ip_address, user_agent, device_info, session_id, login_at, logout_at, duration_seconds, created_at
-        ) VALUES (?, ?, ?, 'session_expired', 'session', ?, ?, ?, ?, ?, ?, ?, ?)`
+        ) VALUES (?, ?, ?, ?, 'session_expired', 'session', ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(
+        session.company_id,
         session.user_id,
         session.employee_id,
         session.username,
@@ -132,6 +151,7 @@ export function authenticateSession(db: DB, config: AppConfig) {
     }
 
     if (
+      session.company_status !== 'active' ||
       session.user_status !== 'active' ||
       (session.employment_status && session.employment_status !== 'active')
     ) {
@@ -158,6 +178,11 @@ export function authenticateSession(db: DB, config: AppConfig) {
     const permissions = new Set<string>(permRows.map((p) => `${p.resource}:${p.action}`));
 
     req.auth = {
+      companyId: session.company_id,
+      companyName: session.company_name,
+      companySlug: session.company_slug,
+      companyPlan: session.company_plan,
+      companyStatus: session.company_status,
       userId: session.user_id,
       username: session.username,
       email: session.email,
@@ -213,8 +238,21 @@ export function requireSuperAdmin(req: Request, res: Response, next: NextFunctio
     res.status(401).json({ error: 'Authentication required' });
     return;
   }
-  if (req.auth.roleName !== 'admin') {
+  if (!isAdminRole(req.auth.roleName)) {
     res.status(403).json({ error: 'Admin privileges required' });
+    return;
+  }
+  next();
+}
+
+/** Owner-only (company deactivation, billing ownership actions). */
+export function requireOwner(req: Request, res: Response, next: NextFunction): void {
+  if (!req.auth) {
+    res.status(401).json({ error: 'Authentication required' });
+    return;
+  }
+  if (!isOwnerRole(req.auth.roleName)) {
+    res.status(403).json({ error: 'Company owner access required' });
     return;
   }
   next();
@@ -235,8 +273,10 @@ export function requirePermission(resource: string, action: string) {
 }
 
 /**
- * Returns employee IDs accessible by a Manager (direct reports or same department).
- * Admins & Super Admins have access to all employees (returns null meaning unrestricted).
+ * Returns employee IDs accessible by a Manager (direct reports or same department),
+ * always within the caller's company. Admins/owners return null meaning
+ * "unrestricted within their company" — callers MUST still filter by
+ * company_id = auth.companyId.
  */
 export async function getManagedEmployeeScope(db: DB, auth: AuthUser): Promise<number[] | null> {
   if (isAdminRole(auth.roleName)) {
@@ -246,17 +286,24 @@ export async function getManagedEmployeeScope(db: DB, auth: AuthUser): Promise<n
     const rows = await db
         .prepare(
         `SELECT id FROM employees
-         WHERE manager_employee_id = ?
+         WHERE company_id = ?
+           AND (manager_employee_id = ?
             OR (department_id IS NOT NULL AND department_id = ?)
-            OR id = ?`
+            OR id = ?)`
       )
-      .all(auth.employeeId ?? -1, auth.departmentId ?? -1, auth.employeeId ?? -1) as { id: number }[];
+      .all(auth.companyId, auth.employeeId ?? -1, auth.departmentId ?? -1, auth.employeeId ?? -1) as { id: number }[];
     return rows.map((r) => r.id);
   }
   return auth.employeeId ? [auth.employeeId] : [];
 }
 
 export async function canAccessEmployee(db: DB, auth: AuthUser, targetEmployeeId: number): Promise<boolean> {
+  if (!Number.isInteger(targetEmployeeId) || targetEmployeeId <= 0) return false;
+  // Tenant isolation first: nobody can access another company's employee.
+  const target = await db.prepare(`SELECT company_id FROM employees WHERE id = ?`).get(targetEmployeeId) as
+    | { company_id: number }
+    | undefined;
+  if (!target || target.company_id !== auth.companyId) return false;
   if (isAdminRole(auth.roleName)) return true;
   if (auth.employeeId === targetEmployeeId) return true;
   if (auth.roleName === 'manager') {

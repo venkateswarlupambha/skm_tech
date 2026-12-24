@@ -74,7 +74,7 @@ export function EmployeeNotificationsPage() {
 
       {loading ? <LoadingSpinner /> : (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 divide-y divide-slate-100 shadow-xs">
+          <div className="lg:col-span-2 card divide-y divide-slate-100 shadow-xs">
             <div className="px-4 py-3 font-semibold text-sm text-slate-900">Notification History</div>
             {notifications.length === 0 ? <p className="p-6 text-xs text-slate-500">No notifications yet.</p> : notifications.map((n) => (
               <div
@@ -95,7 +95,7 @@ export function EmployeeNotificationsPage() {
             ))}
           </div>
 
-          <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs space-y-3">
+          <div className="card p-4 shadow-xs space-y-3">
             <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
               <Megaphone className="w-4 h-4 text-blue-600" /> Announcements
             </h3>

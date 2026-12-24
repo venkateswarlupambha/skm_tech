@@ -23,6 +23,10 @@ export interface AppConfig {
   smtpUser?: string;
   smtpPass?: string;
   mailFrom?: string;
+  stripeSecretKey?: string;
+  stripeWebhookSecret?: string;
+  /** Stripe Price IDs keyed `${plan}_${interval}`, from STRIPE_PRICE_* env vars. */
+  stripePrices?: Record<string, string>;
 }
 
 export function loadConfig(): AppConfig {
@@ -59,5 +63,15 @@ export function loadConfig(): AppConfig {
     smtpUser: process.env.SMTP_USER || '',
     smtpPass: process.env.SMTP_PASS || '',
     mailFrom: process.env.MAIL_FROM || '',
+    stripeSecretKey: process.env.STRIPE_SECRET_KEY || '',
+    stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET || '',
+    stripePrices: {
+      starter_monthly: process.env.STRIPE_PRICE_STARTER_MONTHLY || '',
+      starter_annual: process.env.STRIPE_PRICE_STARTER_ANNUAL || '',
+      growth_monthly: process.env.STRIPE_PRICE_GROWTH_MONTHLY || '',
+      growth_annual: process.env.STRIPE_PRICE_GROWTH_ANNUAL || '',
+      business_monthly: process.env.STRIPE_PRICE_BUSINESS_MONTHLY || '',
+      business_annual: process.env.STRIPE_PRICE_BUSINESS_ANNUAL || '',
+    },
   };
 }

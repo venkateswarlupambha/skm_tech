@@ -30,10 +30,10 @@ export function AdminAuditLogsPage() {
 
   return (
     <div>
-      <PageHeader title="System Audit Logs" subtitle="Immutable record of security, authentication, employee, attendance, document, and admin changes" />
+      <PageHeader title="Audit log" subtitle="Immutable record of security, authentication, employee, attendance, document, and admin changes" />
       <AlertBanner type="error" message={error} onDismiss={() => setError(null)} />
 
-      <div className="bg-white rounded-xl border border-slate-200 p-4 mb-5 flex flex-col sm:flex-row gap-3">
+      <div className="card p-4 mb-5 flex flex-col sm:flex-row gap-3">
         <input
           value={search}
           onChange={(e) => setSearch(e.target.value)}
@@ -57,7 +57,7 @@ export function AdminAuditLogsPage() {
       </div>
 
       {loading ? <LoadingSpinner /> : logs.length === 0 ? <EmptyState title="No audit entries found" /> : (
-        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
+        <div className="card overflow-hidden shadow-xs">
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left">
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase">

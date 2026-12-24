@@ -25,14 +25,15 @@ async function queryReportRows(
     year?: string;
     status?: string;
   },
-  scope: number[] | null
+  scope: number[] | null,
+  companyId: number
 ): Promise<{ columns: string[]; rows: Record<string, unknown>[] }> {
   const empScope = (col: string) => (scope ? `AND ${col} IN (${scope.length ? scope.join(',') : -1})` : '');
   const ym = filters.month && filters.year ? `${filters.year}-${String(filters.month).padStart(2, '0')}` : null;
 
   if (type === 'attendance') {
-    const cond = ['1=1'];
-    const params: (string | number)[] = [];
+    const cond = ['ar.company_id = ?'];
+    const params: (string | number)[] = [companyId];
     if (filters.employeeId) { cond.push('ar.employee_id = ?'); params.push(filters.employeeId); }
     if (filters.departmentId) { cond.push('e.department_id = ?'); params.push(filters.departmentId); }
     if (filters.startDate) { cond.push('ar.attendance_date >= ?'); params.push(filters.startDate); }
@@ -60,8 +61,8 @@ async function queryReportRows(
   }
 
   if (type === 'login_activity') {
-    const cond = ['1=1'];
-    const params: (string | number)[] = [];
+    const cond = ['le.company_id = ?'];
+    const params: (string | number)[] = [companyId];
     if (filters.employeeId) { cond.push('le.employee_id = ?'); params.push(filters.employeeId); }
     if (filters.startDate) { cond.push('substr(le.created_at, 1, 10) >= ?'); params.push(filters.startDate); }
     if (filters.endDate) { cond.push('substr(le.created_at, 1, 10) <= ?'); params.push(filters.endDate); }
@@ -86,8 +87,8 @@ async function queryReportRows(
   }
 
   if (type === 'shifts') {
-    const cond = ['1=1'];
-    const params: (string | number)[] = [];
+    const cond = ['sa.company_id = ?'];
+    const params: (string | number)[] = [companyId];
     if (filters.employeeId) { cond.push('sa.employee_id = ?'); params.push(filters.employeeId); }
     if (filters.departmentId) { cond.push('sa.department_id = ?'); params.push(filters.departmentId); }
     if (filters.startDate) { cond.push('sa.shift_date >= ?'); params.push(filters.startDate); }
@@ -114,8 +115,8 @@ async function queryReportRows(
   }
 
   if (type === 'leave') {
-    const cond = ['1=1'];
-    const params: (string | number)[] = [];
+    const cond = ['lr.company_id = ?'];
+    const params: (string | number)[] = [companyId];
     if (filters.employeeId) { cond.push('lr.employee_id = ?'); params.push(filters.employeeId); }
     if (filters.departmentId) { cond.push('e.department_id = ?'); params.push(filters.departmentId); }
     if (ym) { cond.push('substr(lr.start_date, 1, 7) = ?'); params.push(ym); }
@@ -140,8 +141,8 @@ async function queryReportRows(
   }
 
   if (type === 'tasks') {
-    const cond = ['1=1'];
-    const params: (string | number)[] = [];
+    const cond = ['t.company_id = ?'];
+    const params: (string | number)[] = [companyId];
     if (filters.departmentId) { cond.push('t.department_id = ?'); params.push(filters.departmentId); }
     if (filters.status && filters.status !== 'all') { cond.push('t.status = ?'); params.push(filters.status); }
 
@@ -164,8 +165,8 @@ async function queryReportRows(
   }
 
   if (type === 'documents') {
-    const cond = ['1=1'];
-    const params: (string | number)[] = [];
+    const cond = ['d.company_id = ?'];
+    const params: (string | number)[] = [companyId];
     if (filters.employeeId) { cond.push('d.owner_employee_id = ?'); params.push(filters.employeeId); }
     if (filters.status && filters.status !== 'all') { cond.push('d.verification_status = ?'); params.push(filters.status); }
 
@@ -186,8 +187,8 @@ async function queryReportRows(
   }
 
   // Payslips (strict Admin only)
-  const cond = ['1=1'];
-  const params: (string | number)[] = [];
+  const cond = ['p.company_id = ?'];
+  const params: (string | number)[] = [companyId];
   if (filters.employeeId) { cond.push('p.employee_id = ?'); params.push(filters.employeeId); }
   if (filters.year) { cond.push('p.pay_year = ?'); params.push(Number(filters.year)); }
   if (filters.month) { cond.push('p.pay_month = ?'); params.push(Number(filters.month)); }
@@ -233,7 +234,8 @@ export function createReportRoutes(db: DB): Router {
         year: typeof req.query.year === 'string' ? req.query.year : undefined,
         status: typeof req.query.status === 'string' ? req.query.status : undefined,
       },
-      scope
+      scope,
+      req.auth!.companyId
     );
     res.json(result);
   });
@@ -260,7 +262,8 @@ export function createReportRoutes(db: DB): Router {
           year: typeof req.query.year === 'string' ? req.query.year : undefined,
           status: typeof req.query.status === 'string' ? req.query.status : undefined,
         },
-        scope
+        scope,
+        req.auth!.companyId
       );
 
       await recordAudit(db, {
@@ -291,7 +294,7 @@ export function createReportRoutes(db: DB): Router {
         res.setHeader('Content-Disposition', `attachment; filename="skm_${type}_report.pdf"`);
         const doc = new PDFDocument({ margin: 32, size: 'A4', layout: 'landscape' });
         doc.pipe(res);
-        doc.fontSize(16).text(`SKM TECH PVT LTD — ${type.replace('_', ' ').toUpperCase()} REPORT`, { align: 'left' });
+        doc.fontSize(16).text(`${req.auth!.companyName} — ${type.replace('_', ' ').toUpperCase()} REPORT`, { align: 'left' });
         doc.fontSize(9).text(`Generated: ${new Date().toISOString()}   |   Total Rows: ${rows.length}`);
         doc.moveDown(1);
         doc.fontSize(8);

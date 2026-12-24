@@ -148,16 +148,17 @@ export function createTimesheetRoutes(db: DB, config: AppConfig): Router {
   const uploadImport = createUploadMiddleware(config.storageDir, 'imports', 20 * 1024 * 1024);
 
   // Import history
-  router.get('/', requireAuth, requireAdmin, requirePermission('timesheets', 'view'), async (_req, res) => {
+  router.get('/', requireAuth, requireAdmin, requirePermission('timesheets', 'view'), async (req, res) => {
     const imports = await db
         .prepare(
         `SELECT ti.*, COALESCE(e.full_name, u.username, 'System') AS imported_by_name
          FROM timesheet_imports ti
-         LEFT JOIN users u ON u.id = ti.imported_by_user_id
-         LEFT JOIN employees e ON e.user_id = u.id
+         LEFT JOIN users u ON u.id = ti.imported_by_user_id AND u.company_id = ti.company_id
+         LEFT JOIN employees e ON e.user_id = u.id AND e.company_id = ti.company_id
+         WHERE ti.company_id = ?
          ORDER BY ti.created_at DESC LIMIT 100`
       )
-      .all();
+      .all(req.auth!.companyId);
     res.json({ imports });
   });
 
@@ -176,11 +177,11 @@ export function createTimesheetRoutes(db: DB, config: AppConfig): Router {
                 COALESCE(SUM(ar.total_work_minutes),0)::int AS total_work_minutes,
                 COALESCE(SUM(CASE WHEN ar.status = 'late' THEN 1 ELSE 0 END),0)::int AS late_count
          FROM attendance_records ar
-         WHERE substr(ar.attendance_date,1,7) = ?
+         WHERE ar.company_id = ? AND substr(ar.attendance_date,1,7) = ?
          GROUP BY ar.attendance_date
          ORDER BY ar.attendance_date ASC`
       )
-      .all(month);
+      .all(req.auth!.companyId, month);
     res.json({ month, days: rows });
   });
 
@@ -196,10 +197,10 @@ export function createTimesheetRoutes(db: DB, config: AppConfig): Router {
       const now = nowIso();
       const r = await db.prepare(
         `INSERT INTO timesheet_imports (
-          filename, stored_path, file_type, total_rows, imported_rows, updated_rows, skipped_rows, error_rows,
-          column_mapping_json, status, error_log, imported_by_user_id, created_at
-        ) VALUES (?, ?, ?, 0, 0, 0, 0, 0, '{}', 'uploaded', '[]', ?, ?)`
-      ).run(req.file.originalname, relPath, ext, req.auth!.userId, now);
+          company_id, filename, stored_path, file_type, total_rows, imported_rows, updated_rows, skipped_rows, error_rows,
+          column_mapping_json, status, imported_by_user_id, created_at
+        ) VALUES (?, ?, ?, ?, 0, 0, 0, 0, 0, '{}', 'preview', ?, ?)`
+      ).run(req.auth!.companyId, req.file.originalname, relPath, ext, req.auth!.userId, now);
       await recordAudit(db, {
         actorUserId: req.auth!.userId,
         action: 'TIMESHEET_FILE_UPLOADED',
@@ -235,10 +236,11 @@ export function createTimesheetRoutes(db: DB, config: AppConfig): Router {
       const r = await db
         .prepare(
           `INSERT INTO timesheet_imports (
-            filename, stored_path, file_type, total_rows, column_mapping_json, status, imported_by_user_id, created_at
-          ) VALUES (?, ?, ?, ?, ?, 'preview', ?, ?)`
+            company_id, filename, stored_path, file_type, total_rows, column_mapping_json, status, imported_by_user_id, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, 'preview', ?, ?)`
         )
         .run(
+          req.auth!.companyId,
           req.file.originalname,
           relPath,
           ext.replace('.', ''),
@@ -265,7 +267,7 @@ export function createTimesheetRoutes(db: DB, config: AppConfig): Router {
   router.post('/:importId/validate', requireAuth, requireAdmin, requirePermission('timesheets', 'import'), async (req, res, next) => {
     try {
       const importId = Number(req.params.importId);
-      const imp = await db.prepare(`SELECT * FROM timesheet_imports WHERE id = ?`).get(importId) as
+      const imp = await db.prepare(`SELECT * FROM timesheet_imports WHERE id = ? AND company_id = ?`).get(importId, req.auth!.companyId) as
         | { id: number; stored_path: string; file_type: string }
         | undefined;
       if (!imp) {
@@ -290,7 +292,7 @@ export function createTimesheetRoutes(db: DB, config: AppConfig): Router {
       const absPath = await resolvePrivateStoragePath(config.storageDir, imp.stored_path);
       const sheet = await readSpreadsheet(absPath, `.${imp.file_type}`);
 
-      const employees = await db.prepare(`SELECT id, employee_code, full_name FROM employees`).all() as Array<{
+      const employees = await db.prepare(`SELECT id, employee_code, full_name FROM employees WHERE company_id = ?`).all(req.auth!.companyId) as Array<{
         id: number;
         employee_code: string;
         full_name: string;
@@ -346,8 +348,8 @@ export function createTimesheetRoutes(db: DB, config: AppConfig): Router {
         seenInFile.add(key);
 
         const existingAtt = await db
-        .prepare(`SELECT id FROM attendance_records WHERE employee_id = ? AND attendance_date = ?`)
-          .get(emp.id, dateStr);
+        .prepare(`SELECT id FROM attendance_records WHERE company_id = ? AND employee_id = ? AND attendance_date = ?`)
+          .get(req.auth!.companyId, emp.id, dateStr);
         if (existingAtt) {
           duplicateCount++;
           issues.push({
@@ -373,16 +375,17 @@ export function createTimesheetRoutes(db: DB, config: AppConfig): Router {
       }
 
       await withTransaction(db, async () => {
-        await db.prepare(`UPDATE timesheet_imports SET column_mapping_json = ? WHERE id = ?`).run(
+        await db.prepare(`UPDATE timesheet_imports SET column_mapping_json = ? WHERE id = ? AND company_id = ?`).run(
           JSON.stringify(mapping),
-          importId
+          importId,
+          req.auth!.companyId
         );
-        await db.prepare(`DELETE FROM timesheet_import_errors WHERE import_id = ?`).run(importId);
+        await db.prepare(`DELETE FROM timesheet_import_errors WHERE import_id = ? AND company_id = ?`).run(importId, req.auth!.companyId);
         const insErr = await db.prepare(
-          `INSERT INTO timesheet_import_errors (import_id, row_number, severity, message, raw_row_json) VALUES (?, ?, ?, ?, ?)`
+          `INSERT INTO timesheet_import_errors (company_id, import_id, row_number, severity, message, raw_row_json) VALUES (?, ?, ?, ?, ?, ?)`
         );
         for (const iss of issues) {
-          await insErr.run(importId, iss.rowNumber, iss.severity, iss.message, JSON.stringify(iss.raw));
+          await insErr.run(req.auth!.companyId, importId, iss.rowNumber, iss.severity, iss.message, JSON.stringify(iss.raw));
         }
       });
 
@@ -408,7 +411,7 @@ export function createTimesheetRoutes(db: DB, config: AppConfig): Router {
         .object({ conflictMode: z.enum(['skip', 'update', 'merge']).default('skip') })
         .parse(req.body);
 
-      const imp = await db.prepare(`SELECT * FROM timesheet_imports WHERE id = ?`).get(importId) as
+      const imp = await db.prepare(`SELECT * FROM timesheet_imports WHERE id = ? AND company_id = ?`).get(importId, req.auth!.companyId) as
         | { id: number; stored_path: string; file_type: string; column_mapping_json: string; status: string }
         | undefined;
       if (!imp) {
@@ -423,10 +426,10 @@ export function createTimesheetRoutes(db: DB, config: AppConfig): Router {
       const mapping = JSON.parse(imp.column_mapping_json || '{}') as Record<string, string>;
       const absPath = await resolvePrivateStoragePath(config.storageDir, imp.stored_path);
       const sheet = await readSpreadsheet(absPath, `.${imp.file_type}`);
-      const tz = await getCompanyTimezone(db);
+      const tz = await getCompanyTimezone(db, req.auth!.companyId);
       const now = nowIso();
 
-      const employees = await db.prepare(`SELECT id, employee_code, full_name FROM employees`).all() as Array<{
+      const employees = await db.prepare(`SELECT id, employee_code, full_name FROM employees WHERE company_id = ?`).all(req.auth!.companyId) as Array<{
         id: number;
         employee_code: string;
         full_name: string;
@@ -481,8 +484,8 @@ export function createTimesheetRoutes(db: DB, config: AppConfig): Router {
                 : 0;
 
           const existing = await db
-        .prepare(`SELECT * FROM attendance_records WHERE employee_id = ? AND attendance_date = ?`)
-            .get(emp.id, dateStr) as { id: number; clock_in_at: string | null; clock_out_at: string | null } | undefined;
+        .prepare(`SELECT * FROM attendance_records WHERE company_id = ? AND employee_id = ? AND attendance_date = ?`)
+            .get(req.auth!.companyId, emp.id, dateStr) as { id: number; clock_in_at: string | null; clock_out_at: string | null } | undefined;
 
           if (existing) {
             if (conflictMode === 'skip') {
@@ -497,8 +500,8 @@ export function createTimesheetRoutes(db: DB, config: AppConfig): Router {
                      total_break_minutes = CASE WHEN total_break_minutes = 0 THEN ? ELSE total_break_minutes END,
                      total_work_minutes = CASE WHEN total_work_minutes = 0 THEN ? ELSE total_work_minutes END,
                      updated_at = ?
-                 WHERE id = ?`
-              ).run(clockInIso, clockOutIso, breakMins, netWorkMins, now, existing.id);
+                 WHERE id = ? AND company_id = ?`
+              ).run(clockInIso, clockOutIso, breakMins, netWorkMins, now, existing.id, req.auth!.companyId);
               updatedRows++;
               continue;
             }
@@ -507,7 +510,7 @@ export function createTimesheetRoutes(db: DB, config: AppConfig): Router {
                 `UPDATE attendance_records
                  SET clock_in_at = ?, clock_out_at = ?, total_break_minutes = ?, total_work_minutes = ?,
                      status = ?, record_source = 'timesheet_import', updated_at = ?
-                 WHERE id = ?`
+                 WHERE id = ? AND company_id = ?`
               ).run(
                 clockInIso,
                 clockOutIso,
@@ -515,7 +518,8 @@ export function createTimesheetRoutes(db: DB, config: AppConfig): Router {
                 netWorkMins,
                 clockOutIso ? 'clocked_out' : 'incomplete',
                 now,
-                existing.id
+                existing.id,
+                req.auth!.companyId
               );
               updatedRows++;
               continue;
@@ -524,10 +528,11 @@ export function createTimesheetRoutes(db: DB, config: AppConfig): Router {
 
           await db.prepare(
             `INSERT INTO attendance_records (
-              employee_id, attendance_date, clock_in_at, clock_out_at, status,
+              company_id, employee_id, attendance_date, clock_in_at, clock_out_at, status,
               total_work_minutes, total_break_minutes, timezone, record_source, notes, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'timesheet_import', ?, ?, ?)`
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'timesheet_import', ?, ?, ?)`
           ).run(
+            req.auth!.companyId,
             emp.id,
             dateStr,
             clockInIso,
@@ -546,8 +551,8 @@ export function createTimesheetRoutes(db: DB, config: AppConfig): Router {
         await db.prepare(
           `UPDATE timesheet_imports
            SET imported_rows = ?, skipped_rows = ?, updated_rows = ?, error_rows = ?, conflict_mode = ?, status = 'completed'
-           WHERE id = ?`
-        ).run(importedRows, skippedRows, updatedRows, errorRows, conflictMode, importId);
+           WHERE id = ? AND company_id = ?`
+        ).run(importedRows, skippedRows, updatedRows, errorRows, conflictMode, importId, req.auth!.companyId);
 
         await recordAudit(db, {
           actorUserId: req.auth!.userId,
@@ -568,18 +573,18 @@ export function createTimesheetRoutes(db: DB, config: AppConfig): Router {
   // View errors & monthly summary
   router.get('/:importId', requireAuth, requireAdmin, requirePermission('timesheets', 'view'), async (req, res) => {
     const importId = Number(req.params.importId);
-    const imp = await db.prepare(`SELECT * FROM timesheet_imports WHERE id = ?`).get(importId);
+    const imp = await db.prepare(`SELECT * FROM timesheet_imports WHERE id = ? AND company_id = ?`).get(importId, req.auth!.companyId);
     if (!imp) {
       res.status(404).json({ error: 'Import not found' });
       return;
     }
-    const errors = await db.prepare(`SELECT * FROM timesheet_import_errors WHERE import_id = ?`).all(importId);
+    const errors = await db.prepare(`SELECT * FROM timesheet_import_errors WHERE import_id = ? AND company_id = ?`).all(importId, req.auth!.companyId);
     res.json({ importRecord: imp, errors });
   });
 
   router.get('/:importId/download', requireAuth, requireAdmin, requirePermission('timesheets', 'download'), async (req, res) => {
     const importId = Number(req.params.importId);
-    const imp = await db.prepare(`SELECT filename, stored_path, file_type FROM timesheet_imports WHERE id = ?`).get(importId) as
+    const imp = await db.prepare(`SELECT filename, stored_path, file_type FROM timesheet_imports WHERE id = ? AND company_id = ?`).get(importId, req.auth!.companyId) as
       | { filename: string; stored_path: string; file_type: string }
       | undefined;
     if (!imp) {

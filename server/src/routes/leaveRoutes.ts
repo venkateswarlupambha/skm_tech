@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { DB, withTransaction } from '../db/database.js';
 import { nowIso } from '../config/timezone.js';
 import {
+  canAccessEmployee,
   getManagedEmployeeScope,
   requireAdmin,
   requireAuth,
@@ -23,8 +24,8 @@ export function createLeaveRoutes(db: DB): Router {
   const router = Router();
 
   // Leave Types
-  router.get('/types', requireAuth, async (_req, res) => {
-    const leaveTypes = await db.prepare(`SELECT * FROM leave_types WHERE is_active = TRUE ORDER BY id ASC`).all();
+  router.get('/types', requireAuth, async (req, res) => {
+    const leaveTypes = await db.prepare(`SELECT * FROM leave_types WHERE company_id = ? AND is_active = TRUE ORDER BY id ASC`).all(req.auth!.companyId);
     res.json({ leaveTypes });
   });
 
@@ -40,10 +41,10 @@ export function createLeaveRoutes(db: DB): Router {
         .parse(req.body);
       const r = await db
         .prepare(
-          `INSERT INTO leave_types (name, code, default_annual_allowance, is_paid, requires_approval, is_active, created_at)
-           VALUES (?, ?, ?, ?, TRUE, TRUE, ?)`
+          `INSERT INTO leave_types (company_id, name, code, default_annual_allowance, is_paid, requires_approval, is_active, created_at)
+           VALUES (?, ?, ?, ?, ?, TRUE, TRUE, ?)`
         )
-        .run(data.name, data.code, data.defaultAnnualAllowance, data.isPaid ? 1 : 0, nowIso());
+        .run(req.auth!.companyId, data.name, data.code, data.defaultAnnualAllowance, data.isPaid ? 1 : 0, nowIso());
       res.status(201).json({ id: Number(r.lastInsertRowid) });
     } catch (err) {
       next(err);
@@ -62,13 +63,13 @@ export function createLeaveRoutes(db: DB): Router {
         .prepare(
         `SELECT lr.*, lt.name AS leave_type_name, lt.is_paid
          FROM leave_requests lr
-         JOIN leave_types lt ON lt.id = lr.leave_type_id
-         WHERE lr.employee_id = ?
+         JOIN leave_types lt ON lt.id = lr.leave_type_id AND lt.company_id = lr.company_id
+         WHERE lr.company_id = ? AND lr.employee_id = ?
          ORDER BY lr.created_at DESC`
       )
-      .all(auth.employeeId);
+      .all(auth.companyId, auth.employeeId);
 
-    const types = await db.prepare(`SELECT * FROM leave_types WHERE is_active = TRUE`).all() as Array<{
+    const types = await db.prepare(`SELECT * FROM leave_types WHERE company_id = ? AND is_active = TRUE`).all(auth.companyId) as Array<{
       id: number;
       name: string;
       code: string;
@@ -80,10 +81,10 @@ export function createLeaveRoutes(db: DB): Router {
         .prepare(
         `SELECT leave_type_id, COALESCE(SUM(total_days), 0) AS used
          FROM leave_requests
-         WHERE employee_id = ? AND status = 'approved' AND substr(start_date, 1, 4) = ?
+         WHERE company_id = ? AND employee_id = ? AND status = 'approved' AND substr(start_date, 1, 4) = ?
          GROUP BY leave_type_id`
       )
-      .all(auth.employeeId, year) as Array<{ leave_type_id: number; used: number }>;
+      .all(auth.companyId, auth.employeeId, year) as Array<{ leave_type_id: number; used: number }>;
     const usedMap = new Map(usedRows.map((u) => [u.leave_type_id, u.used]));
 
     const balances = types.map((t) => ({
@@ -120,20 +121,22 @@ export function createLeaveRoutes(db: DB): Router {
         return;
       }
 
+      const leaveType = await db.prepare(`SELECT id FROM leave_types WHERE id = ? AND company_id = ?`).get(data.leaveTypeId, auth.companyId);
+      if (!leaveType) { res.status(400).json({ error: 'Leave type not found in your company' }); return; }
       const now = nowIso();
       const r = await db
         .prepare(
-          `INSERT INTO leave_requests (employee_id, leave_type_id, start_date, end_date, total_days, reason, status, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)`
+          `INSERT INTO leave_requests (company_id, employee_id, leave_type_id, start_date, end_date, total_days, reason, status, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`
         )
-        .run(auth.employeeId, data.leaveTypeId, data.startDate, data.endDate, totalDays, data.reason, now, now);
+        .run(auth.companyId, auth.employeeId, data.leaveTypeId, data.startDate, data.endDate, totalDays, data.reason, now, now);
 
       await notifyAdmins(db, {
         category: 'leave',
         title: 'New Leave Request',
         message: `${auth.fullName} requested ${totalDays} day(s) of leave (${data.startDate} to ${data.endDate}).`,
         linkUrl: '/admin/leave',
-      });
+      }, auth.companyId);
 
       await recordAudit(db, {
         actorUserId: auth.userId,
@@ -156,8 +159,8 @@ export function createLeaveRoutes(db: DB): Router {
     const scope = await getManagedEmployeeScope(db, auth);
     const { status, employeeId, month, year } = req.query;
 
-    const conditions = ['1=1'];
-    const params: (string | number)[] = [];
+    const conditions = ['lr.company_id = ?'];
+    const params: (string | number)[] = [auth.companyId];
     if (scope) {
       conditions.push(`lr.employee_id IN (${scope.length ? scope.join(',') : -1})`);
     }
@@ -212,13 +215,19 @@ export function createLeaveRoutes(db: DB): Router {
         res.status(400).json({ error: 'End date must be on or after start date' });
         return;
       }
+      if (!(await canAccessEmployee(db, req.auth!, data.employeeId))) {
+        res.status(400).json({ error: 'Employee not found in your company' }); return;
+      }
+      const leaveType = await db.prepare(`SELECT id FROM leave_types WHERE id = ? AND company_id = ?`).get(data.leaveTypeId, req.auth!.companyId);
+      if (!leaveType) { res.status(400).json({ error: 'Leave type not found in your company' }); return; }
       const now = nowIso();
       const r = await db
         .prepare(
-          `INSERT INTO leave_requests (employee_id, leave_type_id, start_date, end_date, total_days, reason, status, reviewed_by_user_id, reviewed_at, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          `INSERT INTO leave_requests (company_id, employee_id, leave_type_id, start_date, end_date, total_days, reason, status, reviewed_by_user_id, reviewed_at, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
+          req.auth!.companyId,
           data.employeeId,
           data.leaveTypeId,
           data.startDate,
@@ -257,21 +266,25 @@ export function createLeaveRoutes(db: DB): Router {
         })
         .parse(req.body);
 
-      const leave = await db.prepare(`SELECT * FROM leave_requests WHERE id = ?`).get(id) as
+      const leave = await db.prepare(`SELECT * FROM leave_requests WHERE id = ? AND company_id = ?`).get(id, req.auth!.companyId) as
         | { id: number; employee_id: number; start_date: string; end_date: string }
         | undefined;
       if (!leave) {
         res.status(404).json({ error: 'Leave request not found' });
         return;
       }
+      if (!(await canAccessEmployee(db, req.auth!, leave.employee_id))) {
+        res.status(403).json({ error: 'Access denied to this leave request' });
+        return;
+      }
 
       const now = nowIso();
       await withTransaction(db, async () => {
         await db.prepare(
-          `UPDATE leave_requests SET status = ?, reviewed_by_user_id = ?, reviewed_at = ?, review_notes = ?, updated_at = ? WHERE id = ?`
-        ).run(decision, req.auth!.userId, now, reviewNotes, now, id);
+          `UPDATE leave_requests SET status = ?, reviewed_by_user_id = ?, reviewed_at = ?, review_notes = ?, updated_at = ? WHERE id = ? AND company_id = ?`
+        ).run(decision, req.auth!.userId, now, reviewNotes, now, id, req.auth!.companyId);
 
-        const emp = await db.prepare(`SELECT user_id FROM employees WHERE id = ?`).get(leave.employee_id) as
+        const emp = await db.prepare(`SELECT user_id FROM employees WHERE id = ? AND company_id = ?`).get(leave.employee_id, req.auth!.companyId) as
           | { user_id: number | null }
           | undefined;
         if (emp?.user_id) {
@@ -303,7 +316,7 @@ export function createLeaveRoutes(db: DB): Router {
 
   router.delete('/:id', requireAuth, requireStrictAdmin, requirePermission('leave', 'delete'), async (req, res) => {
     const id = Number(req.params.id);
-    await db.prepare(`DELETE FROM leave_requests WHERE id = ?`).run(id);
+    await db.prepare(`DELETE FROM leave_requests WHERE id = ? AND company_id = ?`).run(id, req.auth!.companyId);
     await recordAudit(db, {
       actorUserId: req.auth!.userId,
       action: 'LEAVE_DELETED',
@@ -319,8 +332,8 @@ export function createLeaveRoutes(db: DB): Router {
   router.get('/holidays', requireAuth, async (req, res) => {
     const auth = req.auth!;
     const { year } = req.query;
-    const conditions = ['1=1'];
-    const params: (string | number)[] = [];
+    const conditions = ['h.company_id = ?'];
+    const params: (string | number)[] = [auth.companyId];
     if (year && typeof year === 'string') {
       conditions.push('substr(h.holiday_date, 1, 4) = ?');
       params.push(year);
@@ -333,8 +346,8 @@ export function createLeaveRoutes(db: DB): Router {
         .prepare(
         `SELECT h.*, e.full_name AS employee_name, d.name AS department_name
          FROM holidays h
-         LEFT JOIN employees e ON e.id = h.employee_id
-         LEFT JOIN departments d ON d.id = h.department_id
+         LEFT JOIN employees e ON e.id = h.employee_id AND e.company_id = h.company_id
+         LEFT JOIN departments d ON d.id = h.department_id AND d.company_id = h.company_id
          WHERE ${conditions.join(' AND ')}
          ORDER BY h.holiday_date ASC`
       )
@@ -354,12 +367,20 @@ export function createLeaveRoutes(db: DB): Router {
           description: z.string().max(500).optional().default(''),
         })
         .parse(req.body);
+      if (data.employeeId && !(await canAccessEmployee(db, req.auth!, data.employeeId))) {
+        res.status(400).json({ error: 'Employee not found in your company' }); return;
+      }
+      if (data.departmentId) {
+        const dept = await db.prepare(`SELECT id FROM departments WHERE id = ? AND company_id = ?`).get(data.departmentId, req.auth!.companyId);
+        if (!dept) { res.status(400).json({ error: 'Department not found in your company' }); return; }
+      }
       const r = await db
         .prepare(
-          `INSERT INTO holidays (name, holiday_date, holiday_type, employee_id, department_id, description, created_by_user_id, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+          `INSERT INTO holidays (company_id, name, holiday_date, holiday_type, employee_id, department_id, description, created_by_user_id, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
+          req.auth!.companyId,
           data.name,
           data.holidayDate,
           data.holidayType,
@@ -384,7 +405,7 @@ export function createLeaveRoutes(db: DB): Router {
   });
 
   router.delete('/holidays/:id', requireAuth, requireStrictAdmin, requirePermission('holidays', 'delete'), async (req, res) => {
-    await db.prepare(`DELETE FROM holidays WHERE id = ?`).run(Number(req.params.id));
+    await db.prepare(`DELETE FROM holidays WHERE id = ? AND company_id = ?`).run(Number(req.params.id), req.auth!.companyId);
     res.json({ ok: true });
   });
 

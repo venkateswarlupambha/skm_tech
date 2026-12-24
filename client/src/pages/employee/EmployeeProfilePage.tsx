@@ -80,7 +80,7 @@ export function EmployeeProfilePage() {
       <AlertBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
 
       {/* Read-only official information */}
-      <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs">
+      <div className="card p-5 shadow-xs">
         <div className="flex flex-col sm:flex-row sm:items-center gap-4 pb-4 border-b border-slate-100">
           {emp.profile_photo_path ? (
             <img src={`/api/employees/${emp.id}/photo`} alt="Profile" className="w-16 h-16 rounded-full object-cover border border-slate-200" />
@@ -120,7 +120,7 @@ export function EmployeeProfilePage() {
       </div>
 
       {/* Editable personal details */}
-      <form onSubmit={handleSave} className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-4">
+      <form onSubmit={handleSave} className="card p-5 shadow-xs space-y-4">
         <h3 className="text-sm font-semibold text-slate-900">Editable Personal Details</h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
           {allowNameEdit && (

@@ -342,8 +342,172 @@ async function ensureColumn(db: DB, table: string, column: string, ddl: string):
   await db.exec(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS ${column} ${ddl}`);
 }
 
+
+const TENANT_TABLES = [
+  'users','departments','employees','employment_history','onboarding_checklist_templates',
+  'employee_onboarding_items','sessions','login_events','expected_login_rules','shift_types',
+  'recurring_shift_rules','shift_assignments','employee_availability','shift_swaps',
+  'attendance_records','attendance_breaks','attendance_corrections','timesheet_imports',
+  'timesheet_import_errors','leave_types','leave_requests','holidays','tasks','task_assignments',
+  'task_comments','document_categories','documents','document_verification_history','payslips',
+  'notifications','support_tickets','support_messages','announcements','announcement_reads',
+  'audit_logs','account_invites','app_settings','job_openings','candidates','candidate_interviews',
+  'candidate_notes','document_acceptances','reminder_log','employee_import_runs',
+];
+
+/** Primary tenant tables where company_id is enforced NOT NULL after backfill.
+ *  Child tables (reachable only via a scoped parent) keep it nullable but are
+ *  still backfilled and set on insert where the parent company is known. */
+const COMPANY_ID_NOT_NULL = [
+  'users','departments','employees','onboarding_checklist_templates','sessions','login_events',
+  'expected_login_rules','shift_types','recurring_shift_rules','shift_assignments','attendance_records',
+  'attendance_corrections','timesheet_imports','leave_types','leave_requests','holidays','tasks',
+  'document_categories','documents','payslips','notifications','support_tickets','announcements',
+  'audit_logs','account_invites','app_settings','job_openings','candidates','employee_import_runs',
+];
+
+/** Global single-column UNIQUEs that must become per-company composites. */
+const PER_COMPANY_UNIQUES: Array<[string, string]> = [
+  ['employees', 'email'], ['employees', 'employee_code'],
+  ['departments', 'name'], ['departments', 'code'],
+  ['shift_types', 'name'],
+  ['leave_types', 'name'], ['leave_types', 'code'],
+  ['document_categories', 'name'],
+  ['support_tickets', 'ticket_number'],
+];
+
+/**
+ * Phase 3 multi-tenancy migration. Idempotent: safe to run on every boot and
+ * on a pre-Phase-3 database. Existing rows are backfilled into a default
+ * company (named from the existing company_name setting, else 'SKM TECH')
+ * on the business plan with no employee limit, so the current deployment
+ * keeps working unchanged. NOTE: this is application-level isolation; enable
+ * Postgres RLS as defence-in-depth before exposing the DB to other clients.
+ */
+async function migrateMultiTenancy(db: DB): Promise<void> {
+  const ts = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+  // Billing columns for databases created before Stripe billing existed.
+  // Companies that already exist when the columns are first added are the
+  // legacy deployment: mark them active/unlimited so nothing breaks. New
+  // signups start as 'trialing' (set explicitly at signup).
+  const billingCol = (await db.prepare(
+    `SELECT column_name FROM information_schema.columns
+     WHERE table_schema = current_schema() AND table_name = 'companies' AND column_name = 'subscription_status'`
+  ).get()) as { column_name: string } | undefined;
+  await db.exec(`ALTER TABLE companies ADD COLUMN IF NOT EXISTS stripe_customer_id TEXT NOT NULL DEFAULT ''`);
+  await db.exec(`ALTER TABLE companies ADD COLUMN IF NOT EXISTS stripe_subscription_id TEXT NOT NULL DEFAULT ''`);
+  await db.exec(`ALTER TABLE companies ADD COLUMN IF NOT EXISTS subscription_status TEXT NOT NULL DEFAULT 'none'`);
+  await db.exec(`ALTER TABLE companies ADD COLUMN IF NOT EXISTS billing_interval TEXT NOT NULL DEFAULT 'annual'`);
+  await db.exec(`ALTER TABLE companies ADD COLUMN IF NOT EXISTS trial_ends_at TEXT`);
+  await db.exec(`ALTER TABLE companies ADD COLUMN IF NOT EXISTS current_period_end TEXT`);
+  await db.exec(`ALTER TABLE companies ADD COLUMN IF NOT EXISTS seats INTEGER NOT NULL DEFAULT 1`);
+  if (!billingCol) {
+    await db.exec(`UPDATE companies SET subscription_status = 'active' WHERE subscription_status = 'none'`);
+  }
+  for (const table of TENANT_TABLES) {
+    await db.exec(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS company_id BIGINT REFERENCES companies(id) ON DELETE CASCADE`);
+  }
+
+  // Default company for pre-existing data.
+  let defaultCompany = (await db.prepare(`SELECT id FROM companies ORDER BY id ASC LIMIT 1`).get()) as { id: number } | undefined;
+  if (!defaultCompany) {
+    let name = 'SKM TECH';
+    try {
+      const row = (await db.prepare(`SELECT value_json FROM app_settings WHERE key = 'company_name'`).get()) as { value_json: string } | undefined;
+      if (row) {
+        const parsed = JSON.parse(row.value_json);
+        if (typeof parsed === 'string' && parsed.trim()) name = parsed.trim();
+      }
+    } catch { /* keep default name */ }
+    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'skm-tech';
+    const res = await db.prepare(
+      `INSERT INTO companies (name, slug, status, plan, employee_limit, brand_color, logo_path, subscription_status, created_at, updated_at)
+       VALUES (?, ?, 'active', 'business', NULL, '#2563eb', '', 'active', ?, ?)`
+    ).run(name, slug, ts, ts);
+    defaultCompany = { id: Number(res.lastInsertRowid) };
+  }
+  const cid = defaultCompany.id;
+
+  // Backfill child tables from their parents first (correct even if a future
+  // partial migration left mixed data), then everything else to the default.
+  const childBackfills: Array<[string, string]> = [
+    ['employees', `UPDATE employees e SET company_id = u.company_id FROM users u WHERE e.company_id IS NULL AND e.user_id = u.id AND u.company_id IS NOT NULL`],
+    ['employment_history', `UPDATE employment_history x SET company_id = e.company_id FROM employees e WHERE x.company_id IS NULL AND x.employee_id = e.id AND e.company_id IS NOT NULL`],
+    ['employee_onboarding_items', `UPDATE employee_onboarding_items x SET company_id = e.company_id FROM employees e WHERE x.company_id IS NULL AND x.employee_id = e.id AND e.company_id IS NOT NULL`],
+    ['sessions', `UPDATE sessions x SET company_id = u.company_id FROM users u WHERE x.company_id IS NULL AND x.user_id = u.id AND u.company_id IS NOT NULL`],
+    ['login_events', `UPDATE login_events x SET company_id = u.company_id FROM users u WHERE x.company_id IS NULL AND x.user_id = u.id AND u.company_id IS NOT NULL`],
+    ['shift_assignments', `UPDATE shift_assignments x SET company_id = e.company_id FROM employees e WHERE x.company_id IS NULL AND x.employee_id = e.id AND e.company_id IS NOT NULL`],
+    ['employee_availability', `UPDATE employee_availability x SET company_id = e.company_id FROM employees e WHERE x.company_id IS NULL AND x.employee_id = e.id AND e.company_id IS NOT NULL`],
+    ['shift_swaps', `UPDATE shift_swaps x SET company_id = e.company_id FROM employees e WHERE x.company_id IS NULL AND x.requester_employee_id = e.id AND e.company_id IS NOT NULL`],
+    ['attendance_records', `UPDATE attendance_records x SET company_id = e.company_id FROM employees e WHERE x.company_id IS NULL AND x.employee_id = e.id AND e.company_id IS NOT NULL`],
+    ['attendance_breaks', `UPDATE attendance_breaks x SET company_id = e.company_id FROM employees e WHERE x.company_id IS NULL AND x.employee_id = e.id AND e.company_id IS NOT NULL`],
+    ['attendance_corrections', `UPDATE attendance_corrections x SET company_id = e.company_id FROM employees e WHERE x.company_id IS NULL AND x.employee_id = e.id AND e.company_id IS NOT NULL`],
+    ['timesheet_import_errors', `UPDATE timesheet_import_errors x SET company_id = i.company_id FROM timesheet_imports i WHERE x.company_id IS NULL AND x.import_id = i.id AND i.company_id IS NOT NULL`],
+    ['leave_requests', `UPDATE leave_requests x SET company_id = e.company_id FROM employees e WHERE x.company_id IS NULL AND x.employee_id = e.id AND e.company_id IS NOT NULL`],
+    ['task_assignments', `UPDATE task_assignments x SET company_id = t.company_id FROM tasks t WHERE x.company_id IS NULL AND x.task_id = t.id AND t.company_id IS NOT NULL`],
+    ['task_comments', `UPDATE task_comments x SET company_id = t.company_id FROM tasks t WHERE x.company_id IS NULL AND x.task_id = t.id AND t.company_id IS NOT NULL`],
+    ['documents', `UPDATE documents x SET company_id = e.company_id FROM employees e WHERE x.company_id IS NULL AND x.owner_employee_id = e.id AND e.company_id IS NOT NULL`],
+    ['document_verification_history', `UPDATE document_verification_history x SET company_id = d.company_id FROM documents d WHERE x.company_id IS NULL AND x.document_id = d.id AND d.company_id IS NOT NULL`],
+    ['payslips', `UPDATE payslips x SET company_id = e.company_id FROM employees e WHERE x.company_id IS NULL AND x.employee_id = e.id AND e.company_id IS NOT NULL`],
+    ['notifications', `UPDATE notifications x SET company_id = u.company_id FROM users u WHERE x.company_id IS NULL AND x.user_id = u.id AND u.company_id IS NOT NULL`],
+    ['support_tickets', `UPDATE support_tickets x SET company_id = e.company_id FROM employees e WHERE x.company_id IS NULL AND x.employee_id = e.id AND e.company_id IS NOT NULL`],
+    ['support_messages', `UPDATE support_messages x SET company_id = t.company_id FROM support_tickets t WHERE x.company_id IS NULL AND x.ticket_id = t.id AND t.company_id IS NOT NULL`],
+    ['announcement_reads', `UPDATE announcement_reads x SET company_id = a.company_id FROM announcements a WHERE x.company_id IS NULL AND x.announcement_id = a.id AND a.company_id IS NOT NULL`],
+    ['audit_logs', `UPDATE audit_logs x SET company_id = u.company_id FROM users u WHERE x.company_id IS NULL AND x.actor_user_id = u.id AND u.company_id IS NOT NULL`],
+    ['account_invites', `UPDATE account_invites x SET company_id = u.company_id FROM users u WHERE x.company_id IS NULL AND x.user_id = u.id AND u.company_id IS NOT NULL`],
+    ['candidates', `UPDATE candidates x SET company_id = o.company_id FROM job_openings o WHERE x.company_id IS NULL AND x.opening_id = o.id AND o.company_id IS NOT NULL`],
+    ['candidate_interviews', `UPDATE candidate_interviews x SET company_id = c.company_id FROM candidates c WHERE x.company_id IS NULL AND x.candidate_id = c.id AND c.company_id IS NOT NULL`],
+    ['candidate_notes', `UPDATE candidate_notes x SET company_id = c.company_id FROM candidates c WHERE x.company_id IS NULL AND x.candidate_id = c.id AND c.company_id IS NOT NULL`],
+    ['document_acceptances', `UPDATE document_acceptances x SET company_id = d.company_id FROM documents d WHERE x.company_id IS NULL AND x.document_id = d.id AND d.company_id IS NOT NULL`],
+    ['reminder_log', `UPDATE reminder_log x SET company_id = e.company_id FROM employees e WHERE x.company_id IS NULL AND x.employee_id = e.id AND e.company_id IS NOT NULL`],
+  ];
+  for (const [, sql] of childBackfills) await db.exec(sql);
+  for (const table of TENANT_TABLES) {
+    await db.exec(`UPDATE ${table} SET company_id = ${cid} WHERE company_id IS NULL`);
+    await db.exec(`CREATE INDEX IF NOT EXISTS idx_${table}_company ON ${table}(company_id)`);
+  }
+
+  // Convert global UNIQUE constraints to per-company composite unique indexes.
+  for (const [table, column] of PER_COMPANY_UNIQUES) {
+    const constraints = (await db.prepare(
+      `SELECT con.conname AS name
+       FROM pg_constraint con
+       JOIN pg_class rel ON rel.oid = con.conrelid
+       JOIN pg_namespace ns ON ns.oid = rel.relnamespace
+       WHERE rel.relname = ? AND ns.nspname = current_schema() AND con.contype = 'u'
+         AND array_length(con.conkey, 1) = 1
+         AND (SELECT attname FROM pg_attribute WHERE attrelid = rel.oid AND attnum = con.conkey[1]) = ?`
+    ).all(table, column)) as { name: string }[];
+    for (const c of constraints) {
+      await db.exec(`ALTER TABLE ${table} DROP CONSTRAINT IF EXISTS "${c.name}"`);
+    }
+    await db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS uq_${table}_company_${column} ON ${table}(company_id, ${column})`);
+  }
+
+  // app_settings: primary key (key) -> (company_id, key)
+  const pkCols = (await db.prepare(
+    `SELECT att.attname AS name
+     FROM pg_constraint con
+     JOIN pg_class rel ON rel.oid = con.conrelid
+     JOIN pg_namespace ns ON ns.oid = rel.relnamespace
+     JOIN pg_attribute att ON att.attrelid = rel.oid AND att.attnum = ANY(con.conkey)
+     WHERE rel.relname = 'app_settings' AND ns.nspname = current_schema() AND con.contype = 'p'`
+  ).all()) as { name: string }[];
+  if (!(pkCols.length === 2 && pkCols.some((c) => c.name === 'company_id'))) {
+    await db.exec(`ALTER TABLE app_settings DROP CONSTRAINT IF EXISTS app_settings_pkey`);
+    await db.exec(`ALTER TABLE app_settings ALTER COLUMN company_id SET NOT NULL`);
+    await db.exec(`ALTER TABLE app_settings ADD PRIMARY KEY (company_id, key)`);
+  }
+
+  for (const table of COMPANY_ID_NOT_NULL) {
+    if (table === 'app_settings') continue;
+    await db.exec(`ALTER TABLE ${table} ALTER COLUMN company_id SET NOT NULL`);
+  }
+}
+
 export async function initializeDatabase(db: DB): Promise<void> {
   await db.exec(SCHEMA_SQL);
+  await migrateMultiTenancy(db);
   // Incremental migrations for existing Postgres deployments.
   await ensureColumn(db, 'employees', 'ni_number', "TEXT NOT NULL DEFAULT ''");
   await ensureColumn(db, 'employees', 'share_code', "TEXT NOT NULL DEFAULT ''");

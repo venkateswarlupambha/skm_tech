@@ -1,8 +1,50 @@
 @import "tailwindcss";
 
+/*
+ * SKM People design system (Phase 3)
+ * One product, one shell. Tokens drive colour, radius, shadow and type so
+ * every screen — dashboard, tables, forms, modals — feels like one SaaS app.
+ * --brand is set at runtime from the company's branding colour.
+ */
+@theme {
+  --font-sans: Inter, ui-sans-system, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --color-ink-950: #0a1120;
+  --color-ink-900: #101a2e;
+  --color-ink-800: #182540;
+  --color-ink-700: #24355a;
+  --color-surface: #f6f7f9;
+  --color-card: #ffffff;
+  --color-line: #e4e7ee;
+  --radius-card: 1rem;
+  --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.05), 0 1px 3px rgba(16, 24, 40, 0.04);
+  --shadow-pop: 0 12px 32px -8px rgba(16, 24, 40, 0.22);
+}
+
+:root {
+  --brand: #4f46e5;
+  --brand-soft: color-mix(in srgb, var(--brand) 10%, white);
+  --brand-ring: color-mix(in srgb, var(--brand) 28%, transparent);
+  --ink: #101a2e;
+  --muted: #5b6b82;
+  --line: #e4e7ee;
+  --surface: #f6f7f9;
+}
+
 @layer base {
+  html { scroll-behavior: smooth; }
   body {
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-family: var(--font-sans);
+    background: var(--surface);
+    color: #17233b;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  ::selection { background: var(--brand-ring); }
+
+  :focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: 2px;
+    border-radius: 4px;
   }
 
   select {
@@ -14,54 +56,94 @@
     background-size: 1rem;
     padding-right: 2.25rem !important;
   }
+  select:disabled { cursor: not-allowed; opacity: 0.65; }
 
-  select:disabled {
-    cursor: not-allowed;
-    opacity: 0.65;
+  /* Consistent form controls everywhere, including older screens */
+  input[type='text'], input[type='email'], input[type='password'], input[type='number'],
+  input[type='date'], input[type='time'], input[type='datetime-local'], input[type='search'],
+  input[type='tel'], input[type='url'], select, textarea {
+    border-radius: 0.625rem;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
   }
-}
-
-:root {
-  --brand: #2563eb;
-}
-
-@layer base {
-  /* Visible keyboard focus everywhere (accessibility) */
-  :focus-visible {
-    outline: 2px solid var(--brand);
-    outline-offset: 2px;
+  input:focus, select:focus, textarea:focus {
+    border-color: var(--brand) !important;
+    box-shadow: 0 0 0 3px var(--brand-ring);
+    outline: none;
   }
+  input[type='checkbox'], input[type='radio'] { accent-color: var(--brand); }
 
-  /* Comfortable touch targets on small screens */
+  /* Tables: quiet headers, roomy rows, hover feedback */
+  table { border-collapse: separate; border-spacing: 0; }
+  thead th {
+    font-size: 0.6875rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+    font-weight: 600;
+    background: #fafbfc;
+  }
+  tbody tr { transition: background-color 0.12s ease; }
+  tbody tr:hover { background: #f8f9fc; }
+
   @media (max-width: 640px) {
-    input, select, textarea {
-      font-size: 16px; /* stops iOS Safari auto-zoom on focus */
-    }
+    input, select, textarea { font-size: 16px; } /* stops iOS Safari auto-zoom */
   }
-
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {
       animation-duration: 0.01ms !important;
       transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
     }
   }
 }
 
 @layer components {
-  .btn-brand {
-    background-color: var(--brand);
-    color: #fff;
+  .btn-brand { background-color: var(--brand); color: #fff; }
+  .btn-brand:hover { filter: brightness(0.92); }
+  .text-brand { color: var(--brand); }
+  .bg-brand { background-color: var(--brand); }
+  .bg-brand-soft { background-color: var(--brand-soft); }
+  .border-brand { border-color: var(--brand); }
+
+  .card {
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-card);
   }
-  .btn-brand:hover {
-    filter: brightness(0.92);
+  .btn-primary {
+    display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+    background: var(--brand); color: #fff; font-weight: 600; font-size: 0.875rem;
+    padding: 0.5625rem 1rem; border-radius: 0.625rem; cursor: pointer;
+    transition: filter 0.15s ease, transform 0.1s ease;
   }
-  .text-brand {
-    color: var(--brand);
+  .btn-primary:hover { filter: brightness(0.93); }
+  .btn-primary:active { transform: translateY(1px); }
+  .btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
+  .btn-secondary {
+    display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+    background: #fff; color: #24355a; font-weight: 600; font-size: 0.875rem;
+    padding: 0.5625rem 1rem; border-radius: 0.625rem; border: 1px solid var(--line);
+    cursor: pointer; transition: background 0.15s ease, border-color 0.15s ease;
   }
-  .bg-brand {
-    background-color: var(--brand);
+  .btn-secondary:hover { background: #f8f9fc; border-color: #cfd6e2; }
+  .input {
+    width: 100%; padding: 0.625rem 0.75rem; font-size: 0.875rem;
+    border: 1px solid #cfd6e2; border-radius: 0.625rem; background: #fff;
   }
-  .border-brand {
-    border-color: var(--brand);
+  .label { display: block; font-size: 0.8125rem; font-weight: 600; color: #33415c; margin-bottom: 0.375rem; }
+  .nav-section-label {
+    padding: 1rem 0.75rem 0.375rem;
+    font-size: 0.65625rem; font-weight: 700; letter-spacing: 0.12em;
+    text-transform: uppercase; color: #7d8dab;
   }
+
+  /* Brand coherence: older screens use blue-600 for primary actions;
+     map those to the company brand colour so branding applies A-to-Z. */
+  .bg-blue-600 { background-color: var(--brand) !important; }
+  .hover\:bg-blue-700:hover { background-color: var(--brand) !important; filter: brightness(0.92); }
+  .text-blue-600, .text-blue-700 { color: var(--brand) !important; }
+  .border-blue-600, .border-blue-500 { border-color: var(--brand) !important; }
+  .bg-blue-50 { background-color: var(--brand-soft) !important; }
+  .focus\:ring-blue-500:focus { --tw-ring-color: var(--brand-ring) !important; }
 }

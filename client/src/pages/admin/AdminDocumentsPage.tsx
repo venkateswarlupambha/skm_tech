@@ -145,7 +145,7 @@ export function AdminDocumentsPage() {
   return (
     <div>
       <PageHeader
-        title="Document Management"
+        title="Documents"
         subtitle="Folder view by employee, year and document type — including historical documents from previous years"
         actions={
           <button type="button" onClick={() => setUploadOpen(true)} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-semibold">
@@ -180,7 +180,7 @@ export function AdminDocumentsPage() {
       ) : view === 'folders' ? (
         <div className="space-y-3">
           {Array.from(folderTree.entries()).map(([owner, byYear]) => (
-            <section key={owner} className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden" aria-label={`Documents for ${owner}`}>
+            <section key={owner} className="card shadow-xs overflow-hidden" aria-label={`Documents for ${owner}`}>
               <button type="button" onClick={() => toggleFolder(owner)} aria-expanded={isOpen(owner)} className="w-full flex items-center gap-2 px-4 py-3 text-left hover:bg-slate-50">
                 <ChevronRight className={`w-4 h-4 text-slate-400 transition-transform ${isOpen(owner) ? 'rotate-90' : ''}`} />
                 {isOpen(owner) ? <FolderOpen className="w-5 h-5 text-amber-500" /> : <Folder className="w-5 h-5 text-amber-500" />}
@@ -216,7 +216,7 @@ export function AdminDocumentsPage() {
           ))}
         </div>
       ) : (
-        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
+        <div className="card overflow-hidden shadow-xs">
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left">
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase">
