@@ -8,23 +8,44 @@ import { companyInitials } from '../api/client';
 
 /** One sign-in for everyone. Your role decides what you see after login. */
 export function LoginPage() {
-  const { login, publicSettings } = useAuth();
+  const { login, loginTwoFactor, publicSettings } = useAuth();
   const navigate = useNavigate();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [challengeToken, setChallengeToken] = useState<string | null>(null);
+  const [code, setCode] = useState('');
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setSubmitting(true);
     try {
-      await login(identifier, password);
+      const result = await login(identifier, password);
+      if (result.twoFactorChallengeToken) {
+        setChallengeToken(result.twoFactorChallengeToken);
+        return;
+      }
       navigate('/dashboard', { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Sign in failed. Please check your details and try again.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCodeSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!challengeToken) return;
+    setError(null);
+    setSubmitting(true);
+    try {
+      await loginTwoFactor(challengeToken, code);
+      navigate('/dashboard', { replace: true });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'That code is not correct. Please try again.');
     } finally {
       setSubmitting(false);
     }
@@ -87,13 +108,51 @@ export function LoginPage() {
               </div>
             </div>
 
-            <h2 className="text-2xl font-bold tracking-tight text-slate-900">Welcome back</h2>
-            <p className="text-sm text-slate-500 mt-1">Sign in with your work email or username.</p>
+            <h2 className="text-2xl font-bold tracking-tight text-slate-900">
+              {challengeToken ? 'Two-factor authentication' : 'Welcome back'}
+            </h2>
+            <p className="text-sm text-slate-500 mt-1">
+              {challengeToken
+                ? 'Enter the 6-digit code from your authenticator app, or one of your backup codes.'
+                : 'Sign in with your work email or username.'}
+            </p>
 
             <div className="mt-6">
               <AlertBanner type="error" message={error} onDismiss={() => setError(null)} />
             </div>
 
+            {challengeToken ? (
+              <form onSubmit={handleCodeSubmit} className="space-y-4">
+                <div>
+                  <label htmlFor="two-factor-code" className="label">Authentication code</label>
+                  <input
+                    id="two-factor-code"
+                    type="text"
+                    required
+                    autoFocus
+                    autoComplete="one-time-code"
+                    inputMode="numeric"
+                    value={code}
+                    onChange={(e) => setCode(e.target.value)}
+                    placeholder="000000"
+                    className="input text-center text-xl tracking-[0.35em] !py-3"
+                  />
+                  <p className="text-xs text-slate-500 mt-2">
+                    Lost your phone? Enter one of your backup codes instead (for example ABCDE-FGHJK).
+                  </p>
+                </div>
+                <button type="submit" disabled={submitting} className="btn-primary w-full !py-3 !text-[15px]">
+                  {submitting ? 'Checking code…' : 'Verify and sign in'}
+                </button>
+                <button
+                  type="button"
+                  className="w-full text-sm text-slate-500 hover:text-slate-700 cursor-pointer"
+                  onClick={() => { setChallengeToken(null); setCode(''); setError(null); }}
+                >
+                  Back to sign in
+                </button>
+              </form>
+            ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
                 <label htmlFor="identifier" className="label">Email or username</label>
@@ -134,6 +193,8 @@ export function LoginPage() {
                 {submitting ? 'Signing in…' : 'Sign in'}
               </button>
             </form>
+
+            )}
 
             <div className="mt-4 text-center text-sm">
               <Link to="/forgot-password" className="text-brand font-semibold hover:underline">Forgot your password?</Link>

@@ -332,7 +332,7 @@ export function createAdminRoutes(db: DB, config: AppConfig): Router {
         'allow_employee_payslip_upload','allow_employee_profile_name_edit','default_annual_leave_days',
         'task_priorities','support_categories','calendar_min_year','calendar_max_year',
         'verification_require_notes_on_reject','report_default_format','session_idle_minutes',
-        'max_failed_logins','lockout_minutes',
+        'max_failed_logins','lockout_minutes','require_two_factor_admins',
       ]);
       const body: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(rawBody)) {

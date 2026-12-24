@@ -32,6 +32,9 @@ export interface AppConfig {
   /** Emails allowed into the platform/vendor support console (cross-tenant).
    *  From PLATFORM_ADMIN_EMAILS (comma-separated). Empty = nobody. */
   platformAdminEmails?: string[];
+  /** Encrypts 2FA secrets at rest (AES-256-GCM). Set a long random value in
+   *  production; changing it invalidates existing 2FA secrets. */
+  appSecret?: string;
 }
 
 export function loadConfig(): AppConfig {
@@ -69,6 +72,7 @@ export function loadConfig(): AppConfig {
     smtpUser: process.env.SMTP_USER || '',
     smtpPass: process.env.SMTP_PASS || '',
     mailFrom: process.env.MAIL_FROM || '',
+    appSecret: process.env.APP_SECRET || '',
     platformAdminEmails: (process.env.PLATFORM_ADMIN_EMAILS || '')
       .split(',').map((e) => e.trim().toLowerCase()).filter(Boolean),
     stripeSecretKey: process.env.STRIPE_SECRET_KEY || '',

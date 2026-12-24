@@ -897,4 +897,33 @@ CREATE INDEX IF NOT EXISTS idx_error_logs_last_seen ON error_logs(last_seen_at);
 -- by the company owner/admin to platform support (linked both ways).
 ALTER TABLE platform_support_tickets ADD COLUMN IF NOT EXISTS escalated_from_ticket_id BIGINT REFERENCES support_tickets(id) ON DELETE SET NULL;
 ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS escalated_platform_ticket_id BIGINT REFERENCES platform_support_tickets(id) ON DELETE SET NULL;
+
+-- Phase 7: TOTP two-factor authentication. Secret (and pending setup secret)
+-- stored encrypted when APP_SECRET is set (see twoFactorService). Backup
+-- codes are single-use and stored hashed; login challenges are short-lived
+-- hashed tokens issued after password success, before any session exists.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS two_factor_secret TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS two_factor_pending_secret TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS two_factor_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS two_factor_enabled_at TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS two_factor_last_step BIGINT;
+CREATE TABLE IF NOT EXISTS two_factor_backup_codes (
+  id BIGSERIAL PRIMARY KEY,
+  company_id BIGINT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  code_hash TEXT NOT NULL,
+  used_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_2fa_backup_user ON two_factor_backup_codes(user_id);
+CREATE TABLE IF NOT EXISTS two_factor_challenges (
+  id BIGSERIAL PRIMARY KEY,
+  company_id BIGINT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL UNIQUE,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_2fa_challenge_user ON two_factor_challenges(user_id);
 `;

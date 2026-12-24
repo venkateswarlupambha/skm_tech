@@ -39,6 +39,7 @@ const DemoPortalPage = React.lazy(() => import('./pages/admin/DemoBillingPage').
 
 // "My space" self-service screens (every employee, including admins)
 const EmployeeDashboardPage = React.lazy(() => import('./pages/employee/EmployeeDashboardPage').then((m) => ({ default: m.EmployeeDashboardPage })));
+const SecurityPage = React.lazy(() => import('./pages/SecurityPage').then((m) => ({ default: m.SecurityPage })));
 const EmployeeProfilePage = React.lazy(() => import('./pages/employee/EmployeeProfilePage').then((m) => ({ default: m.EmployeeProfilePage })));
 const EmployeeAttendancePage = React.lazy(() => import('./pages/employee/EmployeeAttendancePage').then((m) => ({ default: m.EmployeeAttendancePage })));
 const EmployeeLoginActivityPage = React.lazy(() => import('./pages/employee/EmployeeLoginActivityPage').then((m) => ({ default: m.EmployeeLoginActivityPage })));
@@ -214,6 +215,7 @@ export function App() {
           {/* My space — your own records, whatever your role */}
           <Route path="/my" element={<Protected><EmployeeDashboardPage /></Protected>} />
           <Route path="/my/profile" element={<Protected><EmployeeProfilePage /></Protected>} />
+          <Route path="/my/security" element={<Protected><SecurityPage /></Protected>} />
           <Route path="/my/attendance" element={<Protected><EmployeeAttendancePage /></Protected>} />
           <Route path="/my/login-activity" element={<Protected><EmployeeLoginActivityPage /></Protected>} />
           <Route path="/my/rota" element={<Protected><EmployeeRotaPage /></Protected>} />

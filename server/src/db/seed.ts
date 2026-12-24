@@ -74,6 +74,7 @@ export const DEFAULT_SETTINGS: Record<string, unknown> = {
   session_idle_minutes: 480,
   max_failed_logins: 5,
   lockout_minutes: 15,
+  require_two_factor_admins: false,
 };
 
 

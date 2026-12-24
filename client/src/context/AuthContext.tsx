@@ -7,7 +7,8 @@ interface AuthContextValue {
   loading: boolean;
   publicSettings: PublicSettings;
   unreadNotifications: number;
-  login: (identifier: string, password: string) => Promise<AuthUser>;
+  login: (identifier: string, password: string) => Promise<{ user?: AuthUser; twoFactorChallengeToken?: string }>;
+  loginTwoFactor: (challengeToken: string, code: string) => Promise<AuthUser>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
   refreshPublicSettings: () => Promise<void>;
@@ -78,10 +79,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     })();
   }, [refreshPublicSettings, refreshUser]);
 
-  const login = async (identifier: string, password: string): Promise<AuthUser> => {
-    const data = await apiFetch<{ user: AuthUser }>('/api/auth/login', {
+  const login = async (identifier: string, password: string) => {
+    const data = await apiFetch<{ user?: AuthUser; twoFactorRequired?: boolean; challengeToken?: string }>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify({ identifier, password }),
+    });
+    if (data.twoFactorRequired && data.challengeToken) {
+      // No session yet — the code step must pass first.
+      return { twoFactorChallengeToken: data.challengeToken };
+    }
+    setUser(data.user ?? null);
+    await Promise.all([refreshUser(), refreshPublicSettings()]);
+    return { user: data.user };
+  };
+
+  const loginTwoFactor = async (challengeToken: string, code: string): Promise<AuthUser> => {
+    const data = await apiFetch<{ user: AuthUser }>('/api/auth/login/2fa', {
+      method: 'POST',
+      body: JSON.stringify({ challengeToken, code }),
     });
     setUser(data.user);
     await Promise.all([refreshUser(), refreshPublicSettings()]);
@@ -129,6 +144,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         publicSettings,
         unreadNotifications,
         login,
+        loginTwoFactor,
         logout,
         refreshUser,
         refreshPublicSettings,

@@ -45,6 +45,7 @@ const PAGE_TITLES: Array<[RegExp, string]> = [
   [/^\/settings/, 'Settings'],
   [/^\/billing/, 'Company & billing'],
   [/^\/help/, 'Help Centre'],
+  [/^\/my\/security/, 'Account security'],
   [/^\/my\/?$/, 'My space'],
   [/^\/my\//, 'My space'],
 ];
@@ -127,6 +128,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       items: [
         ...(canManagePeople ? [{ to: '/my', label: 'My overview', icon: CircleUserRound }] : []),
         { to: '/my/profile', label: 'My profile', icon: User },
+        { to: '/my/security', label: 'Account security', icon: ShieldCheck },
         { to: '/my/attendance', label: 'My attendance', icon: Clock },
         { to: '/my/rota', label: 'My rota', icon: CalendarDays },
         { to: '/my/tasks', label: 'My tasks', icon: CheckSquare },
@@ -466,6 +468,15 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             </div>
           </div>
         </header>
+
+        {user?.twoFactorSetupRequired && (
+          <div className="bg-amber-50 border-b border-amber-200 px-4 sm:px-6 py-2.5 flex items-center justify-between text-[13px] text-amber-900">
+            <span>Your company requires two-factor authentication for owners and admins.</span>
+            <button type="button" onClick={() => navigate('/my/security')} className="font-semibold underline ml-3 shrink-0 cursor-pointer">
+              Set it up now
+            </button>
+          </div>
+        )}
 
         {user?.mustChangePassword && (
           <div className="bg-amber-50 border-b border-amber-200 px-4 sm:px-6 py-2.5 flex items-center justify-between text-[13px] text-amber-900">

@@ -128,6 +128,17 @@ in **Settings** and invite employees from their record page
   payslips; audit logs redact secrets and identity numbers.
 - Documents/payslips are never public: Supabase bucket is private and files
   are streamed only after auth/role/ownership checks.
+- **Two-factor authentication (TOTP)**: any user can enable it under
+  My space → Account security using Google/Microsoft Authenticator (manual
+  setup-key entry, no QR library needed). Sign-in then requires password +
+  6-digit code; 8 single-use backup codes are issued (shown once, stored
+  hashed). Owners/admins can require 2FA for owners & admins in Settings —
+  affected users get a banner until set up and cannot disable it while the
+  policy is on. Set `APP_SECRET` (long random value, e.g.
+  `openssl rand -hex 32`) in the hosting environment so 2FA secrets are
+  encrypted at rest (AES-256-GCM); without it they are stored unencrypted
+  (`plain:` prefix) and a database leak would expose them. Keep `APP_SECRET`
+  stable — changing it invalidates existing 2FA setups.
 
 ## Multi-company SaaS & billing (Phase 3)
 
@@ -309,6 +320,6 @@ the allowlisted addresses when SMTP is configured.
 
 ## Roadmap direction
 
-E-signature for contracts and optional 2FA (TOTP not yet implemented).
+E-signature for contracts; SSO (2FA/TOTP is implemented — see Security notes).
 Payroll calculation/HMRC RTI is intentionally out of scope — payslips are
 uploaded and published.

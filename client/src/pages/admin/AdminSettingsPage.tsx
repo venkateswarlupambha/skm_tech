@@ -217,6 +217,10 @@ export function AdminSettingsPage() {
               <input type="checkbox" checked={Boolean(settings.allow_employee_profile_name_edit)} onChange={(e) => setSettings({ ...settings, allow_employee_profile_name_edit: e.target.checked })} />
               Allow Employees to Edit Full Name
             </label>
+            <label className="flex items-center gap-2 text-xs">
+              <input type="checkbox" checked={Boolean(settings.require_two_factor_admins)} onChange={(e) => setSettings({ ...settings, require_two_factor_admins: e.target.checked })} />
+              Require two-factor authentication for owners &amp; admins
+            </label>
           </div>
         </div>
         <div className="flex justify-end">
