@@ -28,6 +28,7 @@ import { createImportRoutes } from './routes/importRoutes.js';
 import { createCompanyRoutes } from './routes/companyRoutes.js';
 import { createBillingRoutes } from './routes/billingRoutes.js';
 import { createPlatformSupportRoutes } from './routes/platformSupportRoutes.js';
+import { requireFeature } from './services/featureService.js';
 
 export function createApp(db: DB, config: AppConfig) {
   const app = express();
@@ -63,18 +64,22 @@ export function createApp(db: DB, config: AppConfig) {
   app.use('/api/dashboard', createDashboardRoutes(db));
   app.use('/api/employees', createEmployeeRoutes(db, config));
   app.use('/api/login-activity', createLoginActivityRoutes(db));
-  app.use('/api/attendance', createAttendanceRoutes(db));
-  app.use('/api/shifts', createShiftRoutes(db));
-  app.use('/api/timesheets', createTimesheetRoutes(db, config));
-  app.use('/api/leave', createLeaveRoutes(db));
-  app.use('/api/tasks', createTaskRoutes(db, config));
-  app.use('/api/documents', createDocumentRoutes(db, config));
-  app.use('/api/payslips', createPayslipRoutes(db, config));
+  app.use('/api/attendance', requireFeature(db, 'attendance'), createAttendanceRoutes(db));
+  app.use('/api/shifts', requireFeature(db, 'rota'), createShiftRoutes(db));
+  app.use('/api/timesheets', requireFeature(db, 'timesheets'), createTimesheetRoutes(db, config));
+  app.use('/api/leave', requireFeature(db, 'leave'), createLeaveRoutes(db));
+  app.use('/api/tasks', requireFeature(db, 'tasks'), createTaskRoutes(db, config));
+  app.use('/api/documents', requireFeature(db, 'documents'), createDocumentRoutes(db, config));
+  app.use('/api/payslips', requireFeature(db, 'payslips'), createPayslipRoutes(db, config));
+  // Settings Centre feature gates for sub-paths of shared routers.
+  app.use('/api/comms/support', requireFeature(db, 'support'));
+  app.use('/api/comms/announcements', requireFeature(db, 'announcements'));
+  app.use('/api/support', requireFeature(db, 'support'));
   app.use('/api/comms', createCommunicationRoutes(db, config));
-  app.use('/api/reports', createReportRoutes(db));
+  app.use('/api/reports', requireFeature(db, 'reports'), createReportRoutes(db));
   app.use('/api/admin', createAdminRoutes(db, config));
   app.use('/api/search', createSearchRoutes(db));
-  app.use('/api/hiring', createHiringRoutes(db, config));
+  app.use('/api/hiring', requireFeature(db, 'hiring'), createHiringRoutes(db, config));
   app.use('/api/imports', createImportRoutes(db));
   app.use('/api/company', createCompanyRoutes(db, config));
   app.use('/api', createPlatformSupportRoutes(db, config));

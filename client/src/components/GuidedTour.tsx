@@ -90,7 +90,7 @@ interface Rect { top: number; left: number; width: number; height: number }
  * the tour shows once, and can be replayed from Help / profile menu.
  */
 export function GuidedTour() {
-  const { user, canManagePeople, isOwnerOrAdmin, refreshUser } = useAuth();
+  const { user, canManagePeople, isOwnerOrAdmin, refreshUser, featureEnabled } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [open, setOpen] = useState(false);
@@ -123,6 +123,7 @@ export function GuidedTour() {
   // Replay from Help / profile menu (navigate to dashboard first so targets exist).
   useEffect(() => {
     const onStart = () => {
+      if (!featureEnabled('guided_tour')) return;
       if (location.pathname !== '/dashboard') {
         navigate('/dashboard');
         window.setTimeout(start, 450);
@@ -132,11 +133,11 @@ export function GuidedTour() {
     };
     window.addEventListener(START_TOUR_EVENT, onStart);
     return () => window.removeEventListener(START_TOUR_EVENT, onStart);
-  }, [location.pathname, navigate, start]);
+  }, [location.pathname, navigate, start, featureEnabled]);
 
   // First login: show once (server-stored), on the dashboard.
   useEffect(() => {
-    if (!user || user.tourCompletedAt) return;
+    if (!user || user.tourCompletedAt || !featureEnabled('guided_tour')) return;
     if (location.pathname !== '/dashboard') return;
     if (autoStartedFor.current === user.userId) return;
     // Mark as started only when the timer fires: the user object refreshes

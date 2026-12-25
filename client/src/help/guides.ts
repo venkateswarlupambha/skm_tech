@@ -451,6 +451,28 @@ export const HELP_GUIDES: HelpGuide[] = [
     ],
   }),
   g({
+    slug: 'settings-centre',
+    title: 'Settings Centre: turn features on or off, dark mode',
+    category: 'Company & billing',
+    summary: 'Owners and admins can switch whole features off for the company; everyone can choose light, dark or system theme.',
+    roles: ['all'],
+    keywords: 'settings centre turn off disable feature toggle dark mode light theme appearance notifications',
+    steps: [
+      'Owners and admins: open Settings Centre from the Company menu.',
+      'Use the switches under “Features on / off” — hiring, attendance, rota, timesheets, leave, tasks, documents, payslips, support, announcements, reports, guided tour and Help Centre.',
+      'A turned-off feature disappears from everyone’s menus, and its pages show a friendly “turned off” message. Nothing is deleted; switch it back on any time and everything is still there.',
+      'Dashboard, People, My space, billing, settings and account security always stay on.',
+      'The same page controls automatic daily reminders and requiring two-factor authentication for owners and admins.',
+      'Everyone: choose Light, Dark or System appearance from the moon/sun button at the top, or under My space → My settings. System follows your device. Your choice is saved to your account.',
+      'My settings also lets you turn in-app and email notifications on or off. Important security emails are always sent.',
+    ],
+    tips: [
+      'Turn off features your company does not use so menus stay simple for employees.',
+      'Dark mode is easier on the eyes at night and on OLED phone screens.',
+    ],
+    link: { to: '/settings', label: 'Open Settings Centre' },
+  }),
+  g({
     slug: 'billing-plans-trial',
     title: 'Billing: trial, plans, seats and Stripe payments',
     category: 'Company & billing',

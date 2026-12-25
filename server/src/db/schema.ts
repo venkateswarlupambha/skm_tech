@@ -841,6 +841,11 @@ ALTER TABLE employee_import_runs ADD COLUMN IF NOT EXISTS company_id BIGINT REFE
 -- Phase 4: per-user guided-tour completion (shows once, replayable from Help)
 ALTER TABLE users ADD COLUMN IF NOT EXISTS tour_completed_at TEXT;
 
+-- Phase 11: personal preferences (theme + notification channels)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS theme_preference TEXT NOT NULL DEFAULT 'system';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_email BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_in_app BOOLEAN NOT NULL DEFAULT TRUE;
+
 -- Phase 5: vendor (platform) customer support centre. Separate from the
 -- internal employee->admin support_tickets above: these are customer
 -- companies contacting the Teamware product owner.

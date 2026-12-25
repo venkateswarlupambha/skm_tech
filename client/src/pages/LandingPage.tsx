@@ -3,9 +3,10 @@ import { Link, Navigate, useLocation } from 'react-router-dom';
 import {
   ArrowRight, BadgeCheck, CalendarOff, CheckCircle2, ChevronDown, Clock, Database,
   Download, FileCheck2, FolderLock, Inbox, KeyRound, Landmark, LifeBuoy, Lock,
-  Play, Receipt, ScrollText, ShieldCheck, Sparkles, Upload, UserPlus, Users,
+  Play, Receipt, ScrollText, ShieldCheck, Sparkles, Upload, UserPlus, Users, Moon, Sun,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
 import { LoadingSpinner } from '../components/UI';
 import { PLANS, TRIAL_DAYS, formatPriceGbp, PlanInfo } from '../config/plans';
 import { apiFetch } from '../api/client';
@@ -163,6 +164,7 @@ export function LandingPage() {
             {[['#features', 'Features'], ['#uk', 'For UK companies'], ['#security', 'Security'], ['#demo', 'Demo'], ['#plans', 'Pricing'], ['#faq', 'FAQ']].map(([href, label]) => (
               <a key={href} href={href} className="hidden lg:inline text-sm font-medium text-slate-600 hover:text-slate-900 px-2">{label}</a>
             ))}
+            <ThemeToggleButton />
             <Link to="/login" className="btn-secondary !py-2">Sign in</Link>
             <Link to="/signup" className="btn-primary !py-2 whitespace-nowrap">Start free trial</Link>
           </nav>
@@ -493,5 +495,21 @@ export function LandingPage() {
         </div>
       </footer>
     </div>
+  );
+}
+
+
+function ThemeToggleButton() {
+  const { resolved, toggle } = useTheme();
+  return (
+    <button
+      type="button"
+      onClick={toggle}
+      aria-label={resolved === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+      title={resolved === 'dark' ? 'Light mode' : 'Dark mode'}
+      className="p-2.5 rounded-xl text-slate-600 hover:bg-slate-100 cursor-pointer"
+    >
+      {resolved === 'dark' ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
+    </button>
   );
 }

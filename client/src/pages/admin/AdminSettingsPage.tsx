@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Save, DatabaseBackup, Plus, Trash2 } from 'lucide-react';
+import { Save, DatabaseBackup, Plus, Trash2, SlidersHorizontal } from 'lucide-react';
+import { FEATURE_DEFS, FeatureKey, normaliseFeatures } from '../../config/features';
+import { PersonalSettings } from '../../components/PersonalSettings';
 import { apiFetch } from '../../api/client';
 import { Department } from '../../types';
 import { AlertBanner, LoadingSpinner, PageHeader } from '../../components/UI';
@@ -28,7 +30,7 @@ export function AdminSettingsPage() {
       const [sRes, dRes, cRes, rRes] = await Promise.all([
         apiFetch<{ settings: Record<string, unknown> }>('/api/admin/settings'),
         apiFetch<{ departments: Department[] }>('/api/admin/departments'),
-        apiFetch<{ categories: Array<{ id: number; name: string; requires_verification: number }> }>('/api/documents/categories'),
+        apiFetch<{ categories: Array<{ id: number; name: string; requires_verification: number }> }>('/api/documents/categories').catch(() => ({ categories: [] })),
         apiFetch<{ roles: typeof roles; permissions: typeof permissions }>('/api/admin/roles'),
       ]);
       setSettings(sRes.settings);
@@ -104,13 +106,34 @@ export function AdminSettingsPage() {
     await saveRolePerms(roleId, next);
   };
 
+  const features = normaliseFeatures(settings.feature_toggles);
+  const saveToggle = async (patch: Record<string, unknown>, message: string) => {
+    setError(null);
+    const next = { ...settings, ...patch };
+    setSettings(next);
+    try {
+      const res = await apiFetch<{ settings: Record<string, unknown> }>('/api/admin/settings', {
+        method: 'PUT',
+        body: JSON.stringify(patch),
+      });
+      setSettings((prev) => ({ ...prev, ...res.settings }));
+      await refreshPublicSettings();
+      setSuccess(message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save setting');
+      await load();
+    }
+  };
+  const toggleFeature = (key: FeatureKey, label: string, on: boolean) =>
+    saveToggle({ feature_toggles: { ...features, [key]: on } }, `${label} turned ${on ? 'on' : 'off'}. Data is preserved.`);
+
   if (loading) return <LoadingSpinner />;
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Settings"
-        subtitle="Your company branding, timezone, departments, categories and permissions."
+        title="Settings Centre"
+        subtitle="Turn features on or off, company branding, timezone, departments, categories and permissions."
         actions={
           (user?.roleName === 'admin' || user?.roleName === 'owner') ? (
             <button type="button" onClick={triggerBackup} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold">
@@ -122,6 +145,72 @@ export function AdminSettingsPage() {
 
       <AlertBanner type="error" message={error} onDismiss={() => setError(null)} />
       <AlertBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
+
+      {/* Settings Centre: turn whole features on/off for the company */}
+      <div className="card p-5 shadow-xs space-y-5">
+        <div>
+          <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+            <SlidersHorizontal className="w-4 h-4" /> Features on / off
+          </h2>
+          <p className="text-xs text-slate-500 mt-1">
+            Turn off anything your company does not use. It disappears from menus for everyone and its
+            pages show a friendly message. Nothing is deleted — turn it back on any time.
+            Dashboard, People, My space, billing, settings and security always stay on.
+          </p>
+        </div>
+        {Array.from(new Set(FEATURE_DEFS.map((f) => f.group))).map((group) => (
+          <div key={group}>
+            <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500 mb-2">{group}</h3>
+            <div className="divide-y divide-slate-100">
+              {FEATURE_DEFS.filter((f) => f.group === group).map((f) => (
+                <div key={f.key} className="py-2.5 flex items-center justify-between gap-4">
+                  <div className="min-w-0">
+                    <div className="text-sm font-medium text-slate-800">{f.label}</div>
+                    <div className="text-xs text-slate-500">{f.description}</div>
+                  </div>
+                  <ToggleSwitch
+                    label={f.label}
+                    checked={features[f.key]}
+                    onChange={(on) => void toggleFeature(f.key, f.label, on)}
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+        <div>
+          <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500 mb-2">Automation &amp; security</h3>
+          <div className="divide-y divide-slate-100">
+            <div className="py-2.5 flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <div className="text-sm font-medium text-slate-800">Automatic daily reminders</div>
+                <div className="text-xs text-slate-500">Visa, passport, probation and interview reminders every morning.</div>
+              </div>
+              <ToggleSwitch
+                label="Automatic daily reminders"
+                checked={settings.daily_reminders_enabled !== false}
+                onChange={(on) => void saveToggle({ daily_reminders_enabled: on }, `Daily reminders turned ${on ? 'on' : 'off'}.`)}
+              />
+            </div>
+            <div className="py-2.5 flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <div className="text-sm font-medium text-slate-800">Require 2FA for owners &amp; admins</div>
+                <div className="text-xs text-slate-500">Owners and admins must set up two-factor authentication.</div>
+              </div>
+              <ToggleSwitch
+                label="Require two-factor authentication for owners and admins"
+                checked={Boolean(settings.require_two_factor_admins)}
+                onChange={(on) => void saveToggle({ require_two_factor_admins: on }, `Admin 2FA requirement turned ${on ? 'on' : 'off'}.`)}
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="card p-5 shadow-xs">
+        <h2 className="text-sm font-semibold text-slate-900 mb-3">My appearance &amp; notifications</h2>
+        <PersonalSettings />
+      </div>
 
       {/* Core Settings Form */}
       <form onSubmit={saveSettings} className="card p-5 shadow-xs space-y-4">
@@ -226,14 +315,6 @@ export function AdminSettingsPage() {
             <label className="flex items-center gap-2 text-xs">
               <input type="checkbox" checked={Boolean(settings.allow_employee_profile_name_edit)} onChange={(e) => setSettings({ ...settings, allow_employee_profile_name_edit: e.target.checked })} />
               Allow Employees to Edit Full Name
-            </label>
-            <label className="flex items-center gap-2 text-xs">
-              <input type="checkbox" checked={Boolean(settings.require_two_factor_admins)} onChange={(e) => setSettings({ ...settings, require_two_factor_admins: e.target.checked })} />
-              Require two-factor authentication for owners &amp; admins
-            </label>
-            <label className="flex items-center gap-2 text-xs">
-              <input type="checkbox" checked={settings.daily_reminders_enabled !== false} onChange={(e) => setSettings({ ...settings, daily_reminders_enabled: e.target.checked })} />
-              Automatic daily expiry / probation / interview reminders
             </label>
           </div>
         </div>
@@ -421,5 +502,21 @@ export function AdminSettingsPage() {
         );
       })()}
     </div>
+  );
+}
+
+
+function ToggleSwitch({ label, checked, onChange }: { label: string; checked: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={`${label}: ${checked ? 'on' : 'off'}`}
+      onClick={() => onChange(!checked)}
+      className={`relative shrink-0 w-11 h-6 rounded-full transition-colors cursor-pointer ${checked ? 'bg-brand' : 'bg-slate-300'}`}
+    >
+      <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${checked ? 'left-[22px]' : 'left-0.5'}`} />
+    </button>
   );
 }

@@ -78,6 +78,8 @@ export const DEFAULT_SETTINGS: Record<string, unknown> = {
   // Automatic daily expiry/probation/interview reminders (Phase 10).
   daily_reminders_enabled: true,
   reminder_lead_days: 90,
+  // Settings Centre feature toggles (Phase 11): missing keys default ON.
+  feature_toggles: {},
 };
 
 

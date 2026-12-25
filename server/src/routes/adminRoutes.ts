@@ -22,6 +22,7 @@ import {
 import { findDueReminders, normaliseLeadDays, REMINDER_LEAD_DAY_OPTIONS } from '../services/reminderService.js';
 import { getReminderStatus, runRemindersNow } from '../services/reminderScheduler.js';
 import { runWithRlsBypass } from '../db/tenantContext.js';
+import { FEATURE_KEYS, normaliseFeatureToggles } from '../services/featureService.js';
 
 export function createAdminRoutes(db: DB, config: AppConfig): Router {
   const router = Router();
@@ -49,6 +50,7 @@ export function createAdminRoutes(db: DB, config: AppConfig): Router {
       weekStartDay: s.week_start_day,
       calendarMinYear: s.calendar_min_year,
       calendarMaxYear: s.calendar_max_year,
+      features: normaliseFeatureToggles(s.feature_toggles),
     });
   });
 
@@ -336,7 +338,7 @@ export function createAdminRoutes(db: DB, config: AppConfig): Router {
         'task_priorities','support_categories','calendar_min_year','calendar_max_year',
         'verification_require_notes_on_reject','report_default_format','session_idle_minutes',
         'max_failed_logins','lockout_minutes','require_two_factor_admins',
-        'daily_reminders_enabled','reminder_lead_days',
+        'daily_reminders_enabled','reminder_lead_days','feature_toggles',
       ]);
       const body: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(rawBody)) {
@@ -357,6 +359,20 @@ export function createAdminRoutes(db: DB, config: AppConfig): Router {
       if (body.daily_reminders_enabled !== undefined && typeof body.daily_reminders_enabled !== 'boolean') {
         res.status(400).json({ error: 'daily_reminders_enabled must be true or false' });
         return;
+      }
+      if (body.feature_toggles !== undefined) {
+        const ft = body.feature_toggles;
+        if (!ft || typeof ft !== 'object' || Array.isArray(ft)) {
+          res.status(400).json({ error: 'feature_toggles must be an object of feature name to true/false' });
+          return;
+        }
+        for (const [k, v] of Object.entries(ft as Record<string, unknown>)) {
+          if (!(FEATURE_KEYS as readonly string[]).includes(k) || typeof v !== 'boolean') {
+            res.status(400).json({ error: `Invalid feature toggle: ${k}` });
+            return;
+          }
+        }
+        body.feature_toggles = normaliseFeatureToggles(ft);
       }
       if (body.reminder_lead_days !== undefined) {
         if (!(REMINDER_LEAD_DAY_OPTIONS as readonly number[]).includes(Number(body.reminder_lead_days))) {

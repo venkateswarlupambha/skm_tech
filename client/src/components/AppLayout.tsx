@@ -4,19 +4,22 @@ import {
   LayoutDashboard, Users, UserPlus, Clock, KeyRound, CalendarDays, FileSpreadsheet,
   CalendarOff, CheckSquare, FolderLock, Receipt, Bell, LifeBuoy, BarChart3, ShieldCheck,
   History, Settings, User, LogOut, Menu, X, Lock, Search, Inbox, FileUp, Building2,
-  CreditCard, ChevronDown, CircleUserRound, BookOpen, PlayCircle, Headset,
+  CreditCard, ChevronDown, CircleUserRound, BookOpen, PlayCircle, Headset, Moon, Sun, SlidersHorizontal,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch, companyInitials } from '../api/client';
 import { AlertBanner, Modal } from './UI';
 import { GuidedTour, START_TOUR_EVENT } from './GuidedTour';
 import { TeamwareMark } from './TeamwareLogo';
+import { FeatureKey } from '../config/features';
+import { useTheme } from '../context/ThemeContext';
 
 interface NavItem {
   to: string;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
   badge?: number;
+  feature?: FeatureKey;
 }
 interface NavSection { label: string; items: NavItem[] }
 
@@ -42,7 +45,8 @@ const PAGE_TITLES: Array<[RegExp, string]> = [
   [/^\/verification/, 'Verification'],
   [/^\/audit-logs/, 'Audit log'],
   [/^\/login-activity/, 'Login activity'],
-  [/^\/settings/, 'Settings'],
+  [/^\/settings/, 'Settings Centre'],
+  [/^\/my\/settings/, 'My settings'],
   [/^\/billing/, 'Company & billing'],
   [/^\/help/, 'Help Centre'],
   [/^\/my\/security/, 'Account security'],
@@ -56,7 +60,8 @@ const PAGE_TITLES: Array<[RegExp, string]> = [
  * "My space" section for their own attendance, leave, payslips and documents.
  */
 export function AppLayout({ children }: { children: React.ReactNode }) {
-  const { user, publicSettings, unreadNotifications, logout, canManagePeople, isOwnerOrAdmin, refreshUser } = useAuth();
+  const { user, publicSettings, unreadNotifications, logout, canManagePeople, isOwnerOrAdmin, refreshUser, featureEnabled } = useAuth();
+  const { resolved, toggle: toggleTheme } = useTheme();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [pwModal, setPwModal] = useState(false);
@@ -90,26 +95,26 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       items: [
         { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
         { to: '/approvals', label: 'Approvals', icon: Inbox },
-        { to: '/calendar', label: 'Calendar & rota', icon: CalendarDays },
+        { to: '/calendar', label: 'Calendar & rota', icon: CalendarDays, feature: 'rota' },
       ],
     });
     sections.push({
       label: 'People',
       items: [
         { to: '/people', label: 'Employees', icon: Users },
-        { to: '/hiring', label: 'Hiring & onboarding', icon: UserPlus },
+        { to: '/hiring', label: 'Hiring & onboarding', icon: UserPlus, feature: 'hiring' },
         ...(isOwnerOrAdmin ? [{ to: '/import', label: 'Import history data', icon: FileUp }] : []),
       ],
     });
     sections.push({
       label: 'Time & work',
       items: [
-        { to: '/attendance', label: 'Attendance', icon: Clock },
-        { to: '/timesheets', label: 'Timesheets', icon: FileSpreadsheet },
-        { to: '/leave', label: 'Leave & holidays', icon: CalendarOff },
-        { to: '/tasks', label: 'Tasks', icon: CheckSquare },
-        { to: '/documents', label: 'Documents', icon: FolderLock },
-        { to: '/payslips', label: 'Payslips', icon: Receipt },
+        { to: '/attendance', label: 'Attendance', icon: Clock, feature: 'attendance' },
+        { to: '/timesheets', label: 'Timesheets', icon: FileSpreadsheet, feature: 'timesheets' },
+        { to: '/leave', label: 'Leave & holidays', icon: CalendarOff, feature: 'leave' },
+        { to: '/tasks', label: 'Tasks', icon: CheckSquare, feature: 'tasks' },
+        { to: '/documents', label: 'Documents', icon: FolderLock, feature: 'documents' },
+        { to: '/payslips', label: 'Payslips', icon: Receipt, feature: 'payslips' },
       ],
     });
   } else {
@@ -129,13 +134,14 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         ...(canManagePeople ? [{ to: '/my', label: 'My overview', icon: CircleUserRound }] : []),
         { to: '/my/profile', label: 'My profile', icon: User },
         { to: '/my/security', label: 'Account security', icon: ShieldCheck },
-        { to: '/my/attendance', label: 'My attendance', icon: Clock },
-        { to: '/my/rota', label: 'My rota', icon: CalendarDays },
-        { to: '/my/tasks', label: 'My tasks', icon: CheckSquare },
-        { to: '/my/leave', label: 'My leave', icon: CalendarOff },
-        { to: '/my/documents', label: 'My documents', icon: FolderLock },
-        { to: '/my/payslips', label: 'My payslips', icon: Receipt },
-        { to: '/my/support', label: 'Message company admin', icon: LifeBuoy },
+        { to: '/my/settings', label: 'My settings', icon: SlidersHorizontal },
+        { to: '/my/attendance', label: 'My attendance', icon: Clock, feature: 'attendance' },
+        { to: '/my/rota', label: 'My rota', icon: CalendarDays, feature: 'rota' },
+        { to: '/my/tasks', label: 'My tasks', icon: CheckSquare, feature: 'tasks' },
+        { to: '/my/leave', label: 'My leave', icon: CalendarOff, feature: 'leave' },
+        { to: '/my/documents', label: 'My documents', icon: FolderLock, feature: 'documents' },
+        { to: '/my/payslips', label: 'My payslips', icon: Receipt, feature: 'payslips' },
+        { to: '/my/support', label: 'Message company admin', icon: LifeBuoy, feature: 'support' },
       ],
     });
   }
@@ -145,14 +151,14 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       label: 'Company',
       items: [
         { to: '/notifications', label: 'Notifications', icon: Bell, badge: unreadNotifications },
-        { to: '/support', label: 'Support inbox', icon: LifeBuoy },
-        { to: '/reports', label: 'Reports', icon: BarChart3 },
+        { to: '/support', label: 'Support inbox', icon: LifeBuoy, feature: 'support' },
+        { to: '/reports', label: 'Reports', icon: BarChart3, feature: 'reports' },
         { to: '/verification', label: 'Verification', icon: ShieldCheck },
         { to: '/login-activity', label: 'Login activity', icon: KeyRound },
         { to: '/audit-logs', label: 'Audit log', icon: History },
         ...(isOwnerOrAdmin
           ? [
-              { to: '/settings', label: 'Settings', icon: Settings },
+              { to: '/settings', label: 'Settings Centre', icon: Settings },
               { to: '/billing', label: 'Company & billing', icon: CreditCard },
             ]
           : []),
@@ -163,8 +169,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   sections.push({
     label: 'Help',
     items: [
-      { to: '/help', label: 'Help Centre & guides', icon: BookOpen },
-      { to: '/contact-support', label: isOwnerOrAdmin ? 'Contact Teamware support' : 'Message your company admin', icon: Headset },
+      { to: '/help', label: 'Help Centre & guides', icon: BookOpen, feature: 'help_centre' },
+      { to: '/contact-support', label: isOwnerOrAdmin ? 'Contact Teamware support' : 'Message your company admin', icon: Headset, feature: 'support' },
       ...(isPlatformAdmin
         ? [{ to: '/platform/support', label: 'Support console (owner)', icon: LifeBuoy }]
         : []),
@@ -258,7 +264,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       </div>
 
       <nav aria-label="Main" className="flex-1 overflow-y-auto px-3 pb-4">
-        {sections.map((section) => (
+        {sections.map((section) => ({ ...section, items: section.items.filter((i) => !i.feature || featureEnabled(i.feature)) })).filter((section) => section.items.length > 0).map((section) => (
           <div key={section.label}>
             <div className="nav-section-label">{section.label}</div>
             <div className="space-y-0.5">
@@ -313,14 +319,14 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         { to: '/dashboard', label: 'Home', icon: LayoutDashboard },
         { to: '/approvals', label: 'Approvals', icon: Inbox },
         { to: '/people', label: 'People', icon: Users },
-        { to: '/my/attendance', label: 'Clock', icon: Clock },
+        { to: '/my/attendance', label: 'Clock', icon: Clock, feature: 'attendance' },
         { to: '/notifications', label: 'Alerts', icon: Bell, badge: unreadNotifications },
       ]
     : [
         { to: '/dashboard', label: 'Home', icon: LayoutDashboard },
-        { to: '/my/attendance', label: 'Clock', icon: Clock },
-        { to: '/my/rota', label: 'Rota', icon: CalendarDays },
-        { to: '/my/tasks', label: 'Tasks', icon: CheckSquare },
+        { to: '/my/attendance', label: 'Clock', icon: Clock, feature: 'attendance' },
+        { to: '/my/rota', label: 'Rota', icon: CalendarDays, feature: 'rota' },
+        { to: '/my/tasks', label: 'Tasks', icon: CheckSquare, feature: 'tasks' },
         { to: '/notifications', label: 'Alerts', icon: Bell, badge: unreadNotifications },
       ];
 
@@ -391,6 +397,17 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
 
             <button
               type="button"
+              onClick={toggleTheme}
+              className="relative p-2.5 rounded-xl text-slate-600 hover:bg-slate-100 cursor-pointer"
+              aria-label={resolved === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              title={resolved === 'dark' ? 'Light mode' : 'Dark mode'}
+            >
+              {resolved === 'dark' ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
+            </button>
+
+            {featureEnabled('help_centre') && (
+            <button
+              type="button"
               onClick={() => navigate('/help')}
               className="relative p-2.5 rounded-xl text-slate-600 hover:bg-slate-100 cursor-pointer"
               aria-label="Help Centre"
@@ -398,6 +415,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             >
               <BookOpen className="w-5 h-5" />
             </button>
+            )}
 
             <button
               type="button"
@@ -446,9 +464,15 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                       <CreditCard className="w-4 h-4 text-slate-400" /> Company & billing
                     </button>
                   )}
+                  <button type="button" role="menuitem" onClick={() => { setProfileOpen(false); navigate('/my/settings'); }} className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50 cursor-pointer">
+                    <SlidersHorizontal className="w-4 h-4 text-slate-400" /> My settings
+                  </button>
+                  {featureEnabled('help_centre') && (
                   <button type="button" role="menuitem" onClick={() => { setProfileOpen(false); navigate('/help'); }} className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50 cursor-pointer">
                     <BookOpen className="w-4 h-4 text-slate-400" /> Help Centre & guides
                   </button>
+                  )}
+                  {featureEnabled('guided_tour') && (
                   <button
                     type="button"
                     role="menuitem"
@@ -457,6 +481,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                   >
                     <PlayCircle className="w-4 h-4 text-slate-400" /> Take the tour
                   </button>
+                  )}
                   <button type="button" role="menuitem" onClick={() => { setProfileOpen(false); setPwModal(true); }} className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50 cursor-pointer">
                     <Lock className="w-4 h-4 text-slate-400" /> Change password
                   </button>
@@ -492,7 +517,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         </main>
 
         <nav aria-label="Quick" className="lg:hidden fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur border-t border-slate-200 flex justify-around py-1.5 z-30 pb-[max(0.375rem,env(safe-area-inset-bottom))]">
-          {mobileNav.map((item) => {
+          {mobileNav.filter((i) => !i.feature || featureEnabled(i.feature)).map((item) => {
             const Icon = item.icon;
             const active = location.pathname === item.to;
             return (

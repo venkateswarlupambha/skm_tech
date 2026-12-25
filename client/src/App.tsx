@@ -1,6 +1,8 @@
 import React from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { ThemeProvider } from './context/ThemeContext';
+import { FEATURE_DEFS, FeatureKey } from './config/features';
 import { AppLayout } from './components/AppLayout';
 import { LoadingSpinner } from './components/UI';
 import { TeamwareLogo } from './components/TeamwareLogo';
@@ -39,6 +41,7 @@ const DemoPortalPage = React.lazy(() => import('./pages/admin/DemoBillingPage').
 
 // "My space" self-service screens (every employee, including admins)
 const EmployeeDashboardPage = React.lazy(() => import('./pages/employee/EmployeeDashboardPage').then((m) => ({ default: m.EmployeeDashboardPage })));
+const PersonalSettingsPage = React.lazy(() => import('./pages/PersonalSettingsPage').then((m) => ({ default: m.PersonalSettingsPage })));
 const SecurityPage = React.lazy(() => import('./pages/SecurityPage').then((m) => ({ default: m.SecurityPage })));
 const EmployeeProfilePage = React.lazy(() => import('./pages/employee/EmployeeProfilePage').then((m) => ({ default: m.EmployeeProfilePage })));
 const EmployeeAttendancePage = React.lazy(() => import('./pages/employee/EmployeeAttendancePage').then((m) => ({ default: m.EmployeeAttendancePage })));
@@ -67,20 +70,43 @@ function Lazy({ children }: { children: React.ReactNode }) {
   );
 }
 
+export function FeatureOff({ feature }: { feature: FeatureKey }) {
+  const label = FEATURE_DEFS.find((f) => f.key === feature)?.label || 'This feature';
+  return (
+    <div className="card p-8 max-w-lg mx-auto text-center space-y-3 mt-10">
+      <h1 className="text-lg font-bold text-slate-900">{label} is turned off</h1>
+      <p className="text-sm text-slate-600">
+        Your company admin has turned this feature off in the Settings Centre.
+        Your data is safe and will be here if it is turned back on.
+      </p>
+      <a href="/dashboard" className="btn-primary inline-flex">Back to dashboard</a>
+    </div>
+  );
+}
+
 function Protected({
   requireManage = false,
   requireOwnerOrAdmin = false,
+  feature,
   children,
 }: {
   requireManage?: boolean;
   requireOwnerOrAdmin?: boolean;
+  feature?: FeatureKey;
   children: React.ReactNode;
 }) {
-  const { user, loading, canManagePeople, isOwnerOrAdmin } = useAuth();
+  const { user, loading, canManagePeople, isOwnerOrAdmin, featureEnabled } = useAuth();
   if (loading) return <LoadingSpinner label="Checking your session…" />;
   if (!user) return <Navigate to="/login" replace />;
   if (requireManage && !canManagePeople) return <Navigate to="/dashboard" replace />;
   if (requireOwnerOrAdmin && !isOwnerOrAdmin) return <Navigate to="/dashboard" replace />;
+  if (feature && !featureEnabled(feature)) {
+    return (
+      <AppLayout>
+        <FeatureOff feature={feature} />
+      </AppLayout>
+    );
+  }
   return (
     <AppLayout>
       <Lazy>{children}</Lazy>
@@ -90,7 +116,14 @@ function Protected({
 
 /** Help is readable signed-out (landing footer) and role-aware signed-in. */
 function HelpRoute() {
-  const { user, loading } = useAuth();
+  const { user, loading, featureEnabled } = useAuth();
+  if (user && !featureEnabled('help_centre')) {
+    return (
+      <AppLayout>
+        <FeatureOff feature="help_centre" />
+      </AppLayout>
+    );
+  }
   if (loading) return <LoadingSpinner label="Loading…" />;
   if (user) {
     return (
@@ -167,6 +200,7 @@ export function App() {
   return (
     <ErrorBoundary>
     <AuthProvider>
+      <ThemeProvider>
       <BrowserRouter>
         <Routes>
           {/* Public */}
@@ -183,24 +217,24 @@ export function App() {
 
           {/* Everyone */}
           <Route path="/dashboard" element={<Protected><DashboardHome /></Protected>} />
-          <Route path="/contact-support" element={<Protected><ContactSupportPage /></Protected>} />
+          <Route path="/contact-support" element={<Protected feature="support"><ContactSupportPage /></Protected>} />
           <Route path="/platform/support" element={<Protected><PlatformConsolePage /></Protected>} />
           <Route path="/notifications" element={<Protected><NotificationsHome /></Protected>} />
 
           {/* Company-wide (owner / admin / manager) */}
           <Route path="/people" element={<Protected requireManage><AdminEmployeesPage /></Protected>} />
           <Route path="/people/:id" element={<Protected requireManage><AdminEmployeeDetailPage /></Protected>} />
-          <Route path="/hiring" element={<Protected requireManage><AdminHiringPage /></Protected>} />
+          <Route path="/hiring" element={<Protected requireManage feature="hiring"><AdminHiringPage /></Protected>} />
           <Route path="/approvals" element={<Protected requireManage><AdminApprovalsPage /></Protected>} />
-          <Route path="/attendance" element={<Protected requireManage><AdminAttendancePage /></Protected>} />
-          <Route path="/calendar" element={<Protected requireManage><AdminCalendarPage /></Protected>} />
-          <Route path="/timesheets" element={<Protected requireManage><AdminTimesheetsPage /></Protected>} />
-          <Route path="/leave" element={<Protected requireManage><AdminLeavePage /></Protected>} />
-          <Route path="/tasks" element={<Protected requireManage><AdminTasksPage /></Protected>} />
-          <Route path="/documents" element={<Protected requireManage><AdminDocumentsPage /></Protected>} />
-          <Route path="/payslips" element={<Protected requireManage><AdminPayslipsPage /></Protected>} />
-          <Route path="/support" element={<Protected requireManage><AdminSupportPage /></Protected>} />
-          <Route path="/reports" element={<Protected requireManage><AdminReportsPage /></Protected>} />
+          <Route path="/attendance" element={<Protected requireManage feature="attendance"><AdminAttendancePage /></Protected>} />
+          <Route path="/calendar" element={<Protected requireManage feature="rota"><AdminCalendarPage /></Protected>} />
+          <Route path="/timesheets" element={<Protected requireManage feature="timesheets"><AdminTimesheetsPage /></Protected>} />
+          <Route path="/leave" element={<Protected requireManage feature="leave"><AdminLeavePage /></Protected>} />
+          <Route path="/tasks" element={<Protected requireManage feature="tasks"><AdminTasksPage /></Protected>} />
+          <Route path="/documents" element={<Protected requireManage feature="documents"><AdminDocumentsPage /></Protected>} />
+          <Route path="/payslips" element={<Protected requireManage feature="payslips"><AdminPayslipsPage /></Protected>} />
+          <Route path="/support" element={<Protected requireManage feature="support"><AdminSupportPage /></Protected>} />
+          <Route path="/reports" element={<Protected requireManage feature="reports"><AdminReportsPage /></Protected>} />
           <Route path="/verification" element={<Protected requireManage><AdminVerificationPage /></Protected>} />
           <Route path="/login-activity" element={<Protected requireManage><AdminLoginActivityPage /></Protected>} />
           <Route path="/audit-logs" element={<Protected requireManage><AdminAuditLogsPage /></Protected>} />
@@ -217,14 +251,15 @@ export function App() {
           <Route path="/my" element={<Protected><EmployeeDashboardPage /></Protected>} />
           <Route path="/my/profile" element={<Protected><EmployeeProfilePage /></Protected>} />
           <Route path="/my/security" element={<Protected><SecurityPage /></Protected>} />
-          <Route path="/my/attendance" element={<Protected><EmployeeAttendancePage /></Protected>} />
+          <Route path="/my/settings" element={<Protected><PersonalSettingsPage /></Protected>} />
+          <Route path="/my/attendance" element={<Protected feature="attendance"><EmployeeAttendancePage /></Protected>} />
           <Route path="/my/login-activity" element={<Protected><EmployeeLoginActivityPage /></Protected>} />
-          <Route path="/my/rota" element={<Protected><EmployeeRotaPage /></Protected>} />
-          <Route path="/my/tasks" element={<Protected><EmployeeTasksPage /></Protected>} />
-          <Route path="/my/leave" element={<Protected><EmployeeLeavePage /></Protected>} />
-          <Route path="/my/documents" element={<Protected><EmployeeDocumentsPage /></Protected>} />
-          <Route path="/my/payslips" element={<Protected><EmployeePayslipsPage /></Protected>} />
-          <Route path="/my/support" element={<Protected><EmployeeSupportPage /></Protected>} />
+          <Route path="/my/rota" element={<Protected feature="rota"><EmployeeRotaPage /></Protected>} />
+          <Route path="/my/tasks" element={<Protected feature="tasks"><EmployeeTasksPage /></Protected>} />
+          <Route path="/my/leave" element={<Protected feature="leave"><EmployeeLeavePage /></Protected>} />
+          <Route path="/my/documents" element={<Protected feature="documents"><EmployeeDocumentsPage /></Protected>} />
+          <Route path="/my/payslips" element={<Protected feature="payslips"><EmployeePayslipsPage /></Protected>} />
+          <Route path="/my/support" element={<Protected feature="support"><EmployeeSupportPage /></Protected>} />
 
           {/* Old portal links keep working */}
           <Route path="/admin/employees/:id" element={<LegacyEmployeeRedirect />} />
@@ -235,6 +270,7 @@ export function App() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>
+      </ThemeProvider>
     </AuthProvider>
     </ErrorBoundary>
   );

@@ -297,7 +297,7 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public
 ## Help Centre & guided tour (Phase 4)
 
 In-app documentation at `/help` (sidebar, topbar, profile menu, landing
-footer): 26 searchable, categorised, role-aware guides covering every
+footer): 27 searchable, categorised, role-aware guides covering every
 feature end-to-end in plain English (`client/src/help/guides.ts` — structured
 data, easy to extend). A first-login guided tour spotlights the real UI
 (search, approvals, people, hiring, My space, help), is stored per user
@@ -305,6 +305,23 @@ data, easy to extend). A first-login guided tour spotlights the real UI
 from Help or the profile menu. Visa/passport/probation expiries are shown
 colour-coded on the admin dashboard (overdue / ≤30 / ≤90 days) and in each
 employee's My space.
+
+## Settings Centre & dark mode (Phase 11)
+
+- **Feature toggles** (owner/admin, Settings Centre): hiring, attendance, rota,
+  timesheets, leave, tasks, documents, payslips, support, announcements,
+  reports, guided tour and Help Centre can each be turned off per company.
+  Off = hidden from navigation for all roles, friendly “turned off” page on
+  direct links, and `403 { code: 'feature_disabled' }` from that module's API.
+  Data is preserved; defaults are all on. Daily reminders and the admin-2FA
+  requirement are toggles on the same page. Dashboard, People, My space,
+  billing, settings and account security cannot be turned off.
+- **Dark / light / system theme**: topbar moon/sun button, landing header, or
+  My space → My settings. Stored in localStorage (applied before first paint)
+  and on the user record (`theme_preference`) so it follows the user across
+  devices. System follows `prefers-color-scheme`.
+- **Personal notifications**: in-app and email toggles under My settings
+  (`notify_in_app` / `notify_email`); security emails are always sent.
 
 ## Customer support centre & error visibility (Phase 5)
 

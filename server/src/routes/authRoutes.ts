@@ -713,13 +713,16 @@ export function createAuthRoutes(db: DB, config: AppConfig): Router {
   router.get('/me', requireAuth, async (req, res) => {
     const auth = req.auth!;
     const userRow = await db
-        .prepare(`SELECT must_change_password, last_login_at, last_logout_at, tour_completed_at, two_factor_enabled FROM users WHERE id = ?`)
+        .prepare(`SELECT must_change_password, last_login_at, last_logout_at, tour_completed_at, two_factor_enabled, theme_preference, notify_email, notify_in_app FROM users WHERE id = ?`)
       .get(auth.userId) as {
       must_change_password: number;
       last_login_at: string | null;
       last_logout_at: string | null;
       tour_completed_at: string | null;
       two_factor_enabled: boolean;
+      theme_preference: string | null;
+      notify_email: boolean;
+      notify_in_app: boolean;
     };
 
     const unreadNotifications = (
@@ -743,6 +746,9 @@ export function createAuthRoutes(db: DB, config: AppConfig): Router {
         lastLogoutAt: userRow?.last_logout_at ?? null,
         tourCompletedAt: userRow?.tour_completed_at ?? null,
         twoFactorEnabled: Boolean(userRow?.two_factor_enabled),
+        themePreference: ['light', 'dark', 'system'].includes(userRow?.theme_preference || '') ? userRow.theme_preference : 'system',
+        notifyEmail: userRow?.notify_email !== false,
+        notifyInApp: userRow?.notify_in_app !== false,
         twoFactorSetupRequired: await twoFactorSetupRequired(db, {
           company_id: auth.companyId, role_name: auth.roleName,
           two_factor_enabled: Boolean(userRow?.two_factor_enabled),
@@ -766,6 +772,29 @@ export function createAuthRoutes(db: DB, config: AppConfig): Router {
         status: auth.companyStatus,
       },
     });
+  });
+
+  // Personal preferences: theme (light/dark/system) + notification channels.
+  router.patch('/preferences', requireAuth, async (req, res, next) => {
+    try {
+      const data = z.object({
+        themePreference: z.enum(['light', 'dark', 'system']).optional(),
+        notifyEmail: z.boolean().optional(),
+        notifyInApp: z.boolean().optional(),
+      }).parse(req.body ?? {});
+      const auth = req.auth!;
+      const row = await db.prepare(`SELECT theme_preference, notify_email, notify_in_app FROM users WHERE id = ?`).get(auth.userId) as {
+        theme_preference: string | null; notify_email: boolean; notify_in_app: boolean;
+      };
+      const theme = data.themePreference ?? row?.theme_preference ?? 'system';
+      const notifyEmail = data.notifyEmail ?? row?.notify_email !== false;
+      const notifyInApp = data.notifyInApp ?? row?.notify_in_app !== false;
+      await db.prepare(`UPDATE users SET theme_preference = ?, notify_email = ?, notify_in_app = ?, updated_at = ? WHERE id = ?`)
+        .run(theme, notifyEmail, notifyInApp, nowIso(), auth.userId);
+      res.json({ ok: true, themePreference: theme, notifyEmail, notifyInApp });
+    } catch (err) {
+      next(err);
+    }
   });
 
   // Guided tour: stored per user so it shows once on first login.

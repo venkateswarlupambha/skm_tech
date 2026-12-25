@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { apiFetch } from '../api/client';
 import { AuthUser, PublicSettings } from '../types';
+import { ALL_FEATURES_ON, FeatureKey, FeatureToggles, normaliseFeatures } from '../config/features';
 
 interface AuthContextValue {
   user: AuthUser | null;
@@ -17,6 +18,8 @@ interface AuthContextValue {
   canManagePeople: boolean;
   /** Owner/Admin: company settings, billing, import. */
   isOwnerOrAdmin: boolean;
+  features: FeatureToggles;
+  featureEnabled: (key: FeatureKey) => boolean;
   signup: (input: { companyName: string; fullName: string; email: string; password: string }) => Promise<AuthUser>;
 }
 
@@ -32,6 +35,7 @@ const DEFAULT_PUBLIC: PublicSettings = {
   weekStartDay: 'monday',
   calendarMinYear: 2000,
   calendarMaxYear: 2100,
+  features: ALL_FEATURES_ON,
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -126,6 +130,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
   const isOwnerOrAdmin = Boolean(user && (user.roleName === 'owner' || user.roleName === 'admin'));
 
+  const features = normaliseFeatures(publicSettings.features);
+  const featureEnabled = useCallback((key: FeatureKey) => features[key], [publicSettings.features]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const signup = async (input: { companyName: string; fullName: string; email: string; password: string }): Promise<AuthUser> => {
     const data = await apiFetch<{ user: AuthUser }>('/api/auth/signup', {
       method: 'POST',
@@ -151,6 +158,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         hasPerm,
         canManagePeople,
         isOwnerOrAdmin,
+        features,
+        featureEnabled,
         signup,
       }}
     >

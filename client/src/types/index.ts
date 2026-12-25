@@ -28,6 +28,9 @@ export interface AuthUser {
   lastLogoutAt?: string | null;
   permissions: string[];
   unreadNotifications?: number;
+  themePreference?: 'light' | 'dark' | 'system';
+  notifyEmail?: boolean;
+  notifyInApp?: boolean;
 }
 
 export interface PublicSettings {
@@ -45,6 +48,7 @@ export interface PublicSettings {
   weekStartDay: string;
   calendarMinYear: number;
   calendarMaxYear: number;
+  features?: Record<string, boolean>;
 }
 
 export interface Department {
