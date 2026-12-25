@@ -115,7 +115,7 @@ export function AdminTasksPage() {
       <AlertBanner type="error" message={error} onDismiss={() => setError(null)} />
       <AlertBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
 
-      <div className="mb-4 flex gap-2">
+      <div className="mb-4 flex flex-wrap gap-2">
         {['all', 'to_do', 'in_progress', 'pending', 'completed', 'overdue', 'cancelled'].map((s) => (
           <button
             key={s}

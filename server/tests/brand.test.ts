@@ -78,3 +78,22 @@ describe('Landing trust redesign', () => {
     expect(landing).not.toMatch(/testimonial|5-star|five-star|trusted by \d|join \d|ISO 27001|SOC 2/i);
   });
 });
+
+describe('Responsive layout guards', () => {
+  it('keeps pages flexible with no sideways scroll on small screens', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const root = path.resolve(process.cwd());
+    const css = fs.readFileSync(path.join(root, 'client/src/index.css'), 'utf8');
+    expect(css).toContain('overflow-x: clip');
+    expect(css).toContain('pointer: coarse'); // 40px touch targets
+    expect(css).toContain('overflow-wrap: break-word');
+    const html = fs.readFileSync(path.join(root, 'client/index.html'), 'utf8');
+    expect(html).toContain('viewport-fit=cover');
+    // Previously-overflowing rows wrap instead of pushing the page wide.
+    const tasks = fs.readFileSync(path.join(root, 'client/src/pages/admin/AdminTasksPage.tsx'), 'utf8');
+    expect(tasks).toContain('flex flex-wrap gap-2');
+    const calendar = fs.readFileSync(path.join(root, 'client/src/pages/admin/AdminCalendarPage.tsx'), 'utf8');
+    expect(calendar).toContain('flex flex-wrap items-center gap-1.5');
+  });
+});

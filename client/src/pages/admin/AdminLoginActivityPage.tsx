@@ -252,7 +252,8 @@ export function AdminLoginActivityPage() {
 
       {tab === 'sessions' && (
         <div className="card overflow-hidden shadow-xs">
-          <table className="w-full text-xs text-left">
+          <div className="overflow-x-auto">
+          <table className="w-full min-w-[640px] text-xs text-left">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase">
               <tr>
                 <th className="px-4 py-3">User</th>
@@ -278,6 +279,7 @@ export function AdminLoginActivityPage() {
               ))}
             </tbody>
           </table>
+          </div>
         </div>
       )}
 

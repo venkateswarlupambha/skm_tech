@@ -154,8 +154,8 @@ export function AdminSettingsPage() {
           <div>
             <label className="block text-xs font-medium mb-1">Country / Currency</label>
             <div className="flex gap-2">
-              <input aria-label="Country" value={String(settings.country || 'United Kingdom')} onChange={(e) => setSettings({ ...settings, country: e.target.value })} className="flex-1 px-3 py-2 border border-slate-300 rounded-lg text-sm" />
-              <select aria-label="Currency" value={String(settings.currency || 'GBP')} onChange={(e) => setSettings({ ...settings, currency: e.target.value })} className="px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white">
+              <input aria-label="Country" value={String(settings.country || 'United Kingdom')} onChange={(e) => setSettings({ ...settings, country: e.target.value })} className="flex-1 min-w-0 px-3 py-2 border border-slate-300 rounded-lg text-sm" />
+              <select aria-label="Currency" value={String(settings.currency || 'GBP')} onChange={(e) => setSettings({ ...settings, currency: e.target.value })} className="shrink-0 max-w-[38%] px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white">
                 <option value="GBP">GBP (£)</option>
                 <option value="EUR">EUR (€)</option>
                 <option value="USD">USD ($)</option>
@@ -234,8 +234,8 @@ export function AdminSettingsPage() {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <div className="card p-5 shadow-xs">
           <h3 className="text-sm font-semibold text-slate-900 mb-3">Departments</h3>
-          <div className="flex gap-2 mb-3">
-            <input placeholder="Name" value={newDept.name} onChange={(e) => setNewDept({ ...newDept, name: e.target.value })} className="flex-1 px-3 py-1.5 border border-slate-300 rounded-lg text-xs" />
+          <div className="flex flex-wrap gap-2 mb-3">
+            <input placeholder="Name" value={newDept.name} onChange={(e) => setNewDept({ ...newDept, name: e.target.value })} className="flex-1 min-w-[120px] px-3 py-1.5 border border-slate-300 rounded-lg text-xs" />
             <input placeholder="Code" value={newDept.code} onChange={(e) => setNewDept({ ...newDept, code: e.target.value })} className="w-24 px-3 py-1.5 border border-slate-300 rounded-lg text-xs" />
             <button
               type="button"

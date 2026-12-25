@@ -357,7 +357,7 @@ export function AdminCalendarPage() {
       {/* Multi-Year Navigation & Filters */}
       <div className="card p-4 mb-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5 max-w-full">
             <button type="button" onClick={() => setYear((y) => y - 1)} className="cursor-pointer px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-medium hover:bg-slate-50">
               « Prev Year
             </button>

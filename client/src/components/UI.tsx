@@ -152,7 +152,7 @@ export function Modal({
         aria-modal="true"
         aria-label={title}
         onClick={(e) => e.stopPropagation()}
-        className={`bg-white rounded-t-3xl sm:rounded-3xl shadow-[0_24px_64px_-16px_rgba(16,24,40,0.35)] border border-slate-200 w-full ${maxWidth} max-h-[92vh] flex flex-col`}
+        className={`bg-white rounded-t-3xl sm:rounded-3xl shadow-[0_24px_64px_-16px_rgba(16,24,40,0.35)] border border-slate-200 w-full ${maxWidth} max-h-[92dvh] flex flex-col pb-[env(safe-area-inset-bottom)]`}
       >
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200">
           <h3 className="text-base font-semibold text-slate-900">{title}</h3>
