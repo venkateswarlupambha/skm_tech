@@ -55,3 +55,26 @@ describe('Landing demo player', () => {
     expect(player).toContain('prefers-reduced-motion');
   });
 });
+
+describe('Landing trust redesign', () => {
+  it('builds trust from real facts only — no fake social proof', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const root = path.resolve(process.cwd());
+    const landing = fs.readFileSync(path.join(root, 'client/src/pages/LandingPage.tsx'), 'utf8');
+    for (const text of [
+      'Built for UK companies',
+      'Visa & passport expiry alerts',
+      'row-level security',
+      'Two-factor authentication',
+      'Questions, answered honestly',
+      'does not calculate payroll',
+      'No card required',
+      'Cancel any time',
+    ]) {
+      expect(landing).toContain(text);
+    }
+    // No invented testimonials, ratings, counts or certifications.
+    expect(landing).not.toMatch(/testimonial|5-star|five-star|trusted by \d|join \d|ISO 27001|SOC 2/i);
+  });
+});

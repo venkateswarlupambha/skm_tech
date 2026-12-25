@@ -171,6 +171,7 @@ export function App() {
         <Routes>
           {/* Public */}
           <Route path="/" element={<Lazy><LandingPage /></Lazy>} />
+          <Route path="/pricing" element={<Lazy><LandingPage /></Lazy>} />
           <Route path="/login" element={<Lazy><LoginPage /></Lazy>} />
           <Route path="/signup" element={<Lazy><SignupPage /></Lazy>} />
           <Route path="/set-password" element={<Lazy><SetPasswordPage /></Lazy>} />
