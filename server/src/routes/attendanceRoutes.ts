@@ -270,7 +270,7 @@ export function createAttendanceRoutes(db: DB): Router {
       const now = nowIso();
       const breakType = typeof req.body?.breakType === 'string' ? req.body.breakType.slice(0, 40) : 'regular';
 
-      const bRes = await withTransaction(db, async () => {
+      const bRes = await withTransaction(db, async (db) => {
         const resInsert = await db
         .prepare(
             `INSERT INTO attendance_breaks (attendance_id, employee_id, break_start_at, break_type, created_at)
@@ -326,7 +326,7 @@ export function createAttendanceRoutes(db: DB): Router {
       const now = nowIso();
       const dur = diffMinutes(openBreak.break_start_at, now);
 
-      await withTransaction(db, async () => {
+      await withTransaction(db, async (db) => {
         await db.prepare(`UPDATE attendance_breaks SET break_end_at = ?, duration_minutes = ? WHERE id = ?`).run(
           now,
           dur,
@@ -709,7 +709,7 @@ export function createAttendanceRoutes(db: DB): Router {
         tz
       );
 
-      await withTransaction(db, async () => {
+      await withTransaction(db, async (db) => {
         // Preserve original snapshot in attendance_corrections as an approved admin edit
         await db.prepare(
           `INSERT INTO attendance_corrections (
@@ -809,7 +809,7 @@ export function createAttendanceRoutes(db: DB): Router {
       const now = nowIso();
       const tz = await getCompanyTimezone(db);
 
-      await withTransaction(db, async () => {
+      await withTransaction(db, async (db) => {
         await db.prepare(
           `UPDATE attendance_corrections
            SET status = ?, reviewed_by_user_id = ?, reviewed_at = ?, review_notes = ?

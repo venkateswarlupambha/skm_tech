@@ -87,7 +87,7 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
       const now = nowIso();
 
       const ids: number[] = [];
-      await withTransaction(db, async () => {
+      await withTransaction(db, async (db) => {
         for (const f of files) {
           const title = (req.body.title || f.originalname).slice(0, 200);
           const relPath = getRelativeStoragePath(config.storageDir, f.path);
@@ -224,7 +224,7 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
       const now = nowIso();
 
       const ids: number[] = [];
-      await withTransaction(db, async () => {
+      await withTransaction(db, async (db) => {
         for (const f of files) {
           const title = (files.length === 1 && req.body.title ? req.body.title : f.originalname).slice(0, 200);
           const relPath = getRelativeStoragePath(config.storageDir, f.path);
@@ -394,7 +394,7 @@ export function createDocumentRoutes(db: DB, config: AppConfig): Router {
       }
 
       const now = nowIso();
-      await withTransaction(db, async () => {
+      await withTransaction(db, async (db) => {
         // Append immutable verification history record
         await db.prepare(
           `INSERT INTO document_verification_history (

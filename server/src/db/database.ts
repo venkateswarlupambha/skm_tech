@@ -354,6 +354,11 @@ export async function initializeDatabase(db: DB): Promise<void> {
   await ensureColumn(db, 'employees', 'visa_expiry_date', 'TEXT');
 }
 
+/**
+ * Runs fn inside BEGIN/COMMIT on one pooled connection. Every query that must be
+ * part of the transaction has to go through the `tx` handle passed to fn (route
+ * code names it `db` to shadow the pool), otherwise it runs outside the transaction.
+ */
 export async function withTransaction<T>(db: DB, fn: (tx: DB) => Promise<T> | T): Promise<T> {
   const client = await db.pool.connect();
   const txDb: DB = {

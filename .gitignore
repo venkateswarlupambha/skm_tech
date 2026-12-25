@@ -1,8 +1,8 @@
 node_modules/
 dist/
 data/
-storage/
-backups/
+/storage/
+/backups/
 .env
 *.log
 .DS_Store

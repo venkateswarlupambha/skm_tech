@@ -318,7 +318,7 @@ export function createTimesheetRoutes(db: DB, config: AppConfig): Router {
             message: `Missing or unmatched employee (${codeVal || nameVal || 'empty'})`,
             raw: row,
           });
-          return;
+          continue;
         }
 
         const dateStr = normalizeDateStr(row[mapping.date] || '');
@@ -329,7 +329,7 @@ export function createTimesheetRoutes(db: DB, config: AppConfig): Router {
             message: `Invalid or missing date "${row[mapping.date] || ''}"`,
             raw: row,
           });
-          return;
+          continue;
         }
 
         const key = `${emp.id}:${dateStr}`;
@@ -341,7 +341,7 @@ export function createTimesheetRoutes(db: DB, config: AppConfig): Router {
             message: `Duplicate row in file for ${emp.employee_code} on ${dateStr}`,
             raw: row,
           });
-          return;
+          continue;
         }
         seenInFile.add(key);
 
@@ -367,12 +367,12 @@ export function createTimesheetRoutes(db: DB, config: AppConfig): Router {
             message: 'Missing both Clock In time and Total Hours',
             raw: row,
           });
-          return;
+          continue;
         }
         validCount++;
       }
 
-      await withTransaction(db, async () => {
+      await withTransaction(db, async (db) => {
         await db.prepare(`UPDATE timesheet_imports SET column_mapping_json = ? WHERE id = ?`).run(
           JSON.stringify(mapping),
           importId
@@ -382,7 +382,7 @@ export function createTimesheetRoutes(db: DB, config: AppConfig): Router {
           `INSERT INTO timesheet_import_errors (import_id, row_number, severity, message, raw_row_json) VALUES (?, ?, ?, ?, ?)`
         );
         for (const iss of issues) {
-          insErr.run(importId, iss.rowNumber, iss.severity, iss.message, JSON.stringify(iss.raw));
+          await insErr.run(importId, iss.rowNumber, iss.severity, iss.message, JSON.stringify(iss.raw));
         }
       });
 
@@ -440,7 +440,7 @@ export function createTimesheetRoutes(db: DB, config: AppConfig): Router {
       let errorRows = 0;
       const seenInFile = new Set<string>();
 
-      await withTransaction(db, async () => {
+      await withTransaction(db, async (db) => {
         for (const row of sheet.rows) {
           const codeVal = mapping.employeeCode ? (row[mapping.employeeCode] || '').trim() : '';
           const nameVal = mapping.employeeName ? (row[mapping.employeeName] || '').trim() : '';

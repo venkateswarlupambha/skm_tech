@@ -176,7 +176,7 @@ export function createPayslipRoutes(db: DB, config: AppConfig): Router {
       const createdIds: number[] = [];
       const unmatched: string[] = [];
 
-      await withTransaction(db, async () => {
+      await withTransaction(db, async (db) => {
         for (const f of files) {
           let empId = singleEmployeeId || bulkAssignments[f.originalname] || null;
           if (!empId) {

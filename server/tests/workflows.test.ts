@@ -252,7 +252,7 @@ describe('SKM TECH EMS — Extended Lifecycle, Leave, Tasks, CSV Import, Login R
     expect(act.body.summary).toBeDefined();
 
     // Ensure attendance_records has no fabricated 'absent' entries created by login rules
-    const absentRows = db.prepare(`SELECT * FROM attendance_records WHERE status = 'absent'`).all();
+    const absentRows = await db.prepare(`SELECT * FROM attendance_records WHERE status = 'absent'`).all();
     expect(absentRows.length).toBe(0);
   });
 

@@ -407,11 +407,11 @@ describe('SKM TECH EMS — End-to-End API, Workflow & Security Suite', () => {
     expect((await emp2Agent.get('/api/auth/me')).status).toBe(401);
 
     // Simulated session expiry records session_expired (not manual logout)
-    db.prepare(`UPDATE sessions SET expires_at = '2020-01-01T00:00:00.000Z' WHERE termination_reason = 'active'`).run();
+    await db.prepare(`UPDATE sessions SET expires_at = '2020-01-01T00:00:00.000Z' WHERE termination_reason = 'active'`).run();
     const expiredAttempt = await emp1Agent.get('/api/auth/me');
     expect(expiredAttempt.status).toBe(401);
 
-    const expiredEvents = db
+    const expiredEvents = await db
       .prepare(`SELECT * FROM login_events WHERE event_type = 'session_expired'`)
       .all();
     expect(expiredEvents.length).toBeGreaterThanOrEqual(1);

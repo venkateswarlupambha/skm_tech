@@ -267,7 +267,7 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
 
   router.get('/:id/photo', requireAuth, async (req, res) => {
     const targetId = Number(req.params.id);
-    if (!canAccessEmployee(db, req.auth!, targetId)) {
+    if (!(await canAccessEmployee(db, req.auth!, targetId))) {
       res.status(403).json({ error: 'Access denied' });
       return;
     }
@@ -347,7 +347,7 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
   // Get single employee complete 14-tab detail view
   router.get('/:id', requireAuth, requireAdmin, async (req, res) => {
     const id = Number(req.params.id);
-    if (!canAccessEmployee(db, req.auth!, id)) {
+    if (!(await canAccessEmployee(db, req.auth!, id))) {
       res.status(403).json({ error: 'Access denied to this employee record' });
       return;
     }
@@ -504,7 +504,7 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
       }
 
       const now = nowIso();
-      await withTransaction(db, async () => {
+      await withTransaction(db, async (db) => {
         await db.prepare(
           `UPDATE employees SET
             employee_code = COALESCE(?, employee_code),
@@ -633,7 +633,7 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
       };
 
       const mapped = statusMap[action];
-      await withTransaction(db, async () => {
+      await withTransaction(db, async (db) => {
         if (action === 'terminate') {
           await db.prepare(
             `UPDATE employees SET employment_status = ?, end_date = ?, updated_at = ? WHERE id = ?`
@@ -835,7 +835,7 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
         return;
       }
 
-      await withTransaction(db, async () => {
+      await withTransaction(db, async (db) => {
         await recordAudit(db, {
           actorUserId: req.auth!.userId,
           action: 'EMPLOYEE_PERMANENTLY_DELETED',
