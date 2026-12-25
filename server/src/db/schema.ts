@@ -926,4 +926,34 @@ CREATE TABLE IF NOT EXISTS two_factor_challenges (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_2fa_challenge_user ON two_factor_challenges(user_id);
+
+-- Phase 10: automatic daily reminders. reminder_runs is the per-company
+-- claim/last-run record for the in-process scheduler: one 'daily' row per
+-- company per local date (unique), so restarts and extra server instances
+-- cannot send the same day's reminders twice. 'manual' rows record
+-- admin-triggered runs for the Approvals Centre status card.
+CREATE TABLE IF NOT EXISTS reminder_runs (
+  id BIGSERIAL PRIMARY KEY,
+  company_id BIGINT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  run_date TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'daily' CHECK (kind IN ('daily', 'manual')),
+  trigger_source TEXT NOT NULL DEFAULT 'scheduled' CHECK (trigger_source IN ('scheduled', 'catchup', 'manual')),
+  status TEXT NOT NULL DEFAULT 'running' CHECK (status IN ('running', 'completed', 'failed')),
+  due_count INTEGER NOT NULL DEFAULT 0,
+  sent_count INTEGER NOT NULL DEFAULT 0,
+  emailed_count INTEGER NOT NULL DEFAULT 0,
+  details TEXT NOT NULL DEFAULT '',
+  started_at TEXT NOT NULL,
+  finished_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_reminder_runs_daily
+  ON reminder_runs(company_id, run_date) WHERE kind = 'daily';
+CREATE INDEX IF NOT EXISTS idx_reminder_runs_company
+  ON reminder_runs(company_id, started_at DESC);
+-- Interview reminders dedupe through reminder_log too, keyed by candidate
+-- instead of employee.
+ALTER TABLE reminder_log ADD COLUMN IF NOT EXISTS candidate_id BIGINT REFERENCES candidates(id) ON DELETE CASCADE;
+ALTER TABLE reminder_log ALTER COLUMN employee_id DROP NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_reminder_log_subject
+  ON reminder_log(reminder_type, COALESCE(employee_id, 0), COALESCE(candidate_id, 0), due_date, window_days);
 `;

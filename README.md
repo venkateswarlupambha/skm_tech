@@ -46,10 +46,13 @@ company keeps its own name, logo and brand colour inside its workspace
   passport expiries (next 90 days), probation ending soon and upcoming
   interviews in one place — with **inline Approve/Reject** for leave,
   documents, corrections and swaps.
-- **Reminders**: one click sends right-to-work/visa/passport, document-expiry
-  and probation-end reminders (90/30/7-day windows, deduplicated, emailed
-  when SMTP is configured, otherwise prepared for copy-and-send) plus in-app
-  notifications.
+- **Reminders**: right-to-work/visa/passport, document-expiry and
+  probation-end reminders (90/30/7-day windows, deduplicated) plus
+  candidate-interview reminders (48h ahead) run **automatically every
+  day** (see "Automatic daily reminders" below), with a manual "Run now"
+  in the Approvals Centre. Emailed when SMTP is configured (manual runs
+  prepare copy-and-send emails otherwise), plus in-app notifications to
+  the employee, their line manager and admins.
 - **Time**: attendance clock-in/out with breaks, rota/shift planning, swaps,
   timesheet CSV/Excel import, leave with balances, UK bank holidays seeded.
 - **Documents**: private document vault with a **folder view by employee →
@@ -210,6 +213,28 @@ payment is taken. To go live:
    switching to live keys. Never commit or share secret keys.
 
 
+## Automatic daily reminders
+
+An in-process scheduler sends each active company's due reminders once a
+day — visa/passport/document expiries, probation ends (90/30/7-day
+windows, overdue) and candidate interviews in the next 48 hours. Email
+goes to the employee (needs SMTP; without it, automatic runs still create
+in-app notifications and manual runs prepare copy-and-send emails);
+in-app notifications go to the employee, their line manager and
+owners/admins. Approvals Centre shows last/next run and a **Run now**
+button; Settings can turn daily reminders off per company or change the
+lead time (90/60/30/7 days, default 90).
+
+- Schedule: `REMINDER_TIME=07:00` in `REMINDER_TIMEZONE=Europe/London`
+  (defaults shown), or pin a UTC hour with `REMINDER_HOUR_UTC=7`.
+  `REMINDERS_ENABLED=false` disables the scheduler (manual runs remain).
+- Catch-up: if the server was down at the scheduled time, the next
+  startup runs that day's reminders (last run >24h ago) — never skipped.
+- Multiple instances are safe: a Postgres advisory lock lets one
+  instance tick at a time, a per-company daily claim row
+  (`reminder_runs`) prevents same-day repeats, and `reminder_log`
+  deduplicates each reminder window. No external cron needed.
+
 ## Row-Level Security (RLS) & database roles
 
 Tenant isolation is enforced twice: app-layer `company_id` filters, and
@@ -230,8 +255,10 @@ OR current_setting('app.bypass_rls', true) = 'on'
   session resolution, login, owner signup, invite validate/accept,
   forgot-password, signed-out public branding/logo (default company only),
   Stripe webhook company resolution (writes then run under that company's
-  context), migrations and seed. Reminders/imports run under the signed-in
-  admin's company context. `roles`/`permissions` are readable reference data,
+  context), migrations, seed, and the daily reminder scheduler listing
+  active company ids (each company's reminders then run under that
+  company's context). Imports run under the signed-in admin's company
+  context. `roles`/`permissions` are readable reference data,
   writable only via bypass.
 - **Important:** superusers and `BYPASSRLS` roles ignore RLS even with
   `FORCE`. Supabase's default `postgres` role bypasses, so for real

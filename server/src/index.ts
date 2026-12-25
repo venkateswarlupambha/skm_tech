@@ -3,6 +3,7 @@ import { createDatabase, initializeDatabase, checkRlsEnforcement } from './db/da
 import { seedDatabase } from './db/seed.js';
 import { ensureStorageBuckets } from './storage/fileStorage.js';
 import { createApp } from './app.js';
+import { startReminderScheduler } from './services/reminderScheduler.js';
 
 async function main() {
   const config = loadConfig();
@@ -29,11 +30,23 @@ async function main() {
 
   const app = createApp(db, config);
 
-  app.listen(config.port, () => {
+  const server = app.listen(config.port, () => {
     console.log(`Teamware server running on http://localhost:${config.port}`);
     console.log(`Database: Supabase Postgres`);
     console.log(`Private storage: ${config.storageDir}`);
   });
+
+  // Automatic daily expiry/probation/interview reminders (Phase 10).
+  // Advisory-lock + per-company claim rows make this safe with multiple
+  // server instances; set REMINDERS_ENABLED=false to run manual-only.
+  const stopReminders = startReminderScheduler(db, config);
+  const shutdown = () => {
+    stopReminders();
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 5_000).unref?.();
+  };
+  process.once('SIGTERM', shutdown);
+  process.once('SIGINT', shutdown);
 }
 
 main().catch((err) => {

@@ -201,6 +201,16 @@ export function AdminSettingsPage() {
             </select>
           </div>
           <div>
+            <label className="block text-xs font-medium mb-1">Reminder Lead Time</label>
+            <select value={Number(settings.reminder_lead_days || 90)} onChange={(e) => setSettings({ ...settings, reminder_lead_days: Number(e.target.value) })} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white">
+              <option value={90}>90 days before expiry</option>
+              <option value={60}>60 days before expiry</option>
+              <option value={30}>30 days before expiry</option>
+              <option value={7}>7 days before expiry</option>
+            </select>
+            <p className="text-[11px] text-slate-400 mt-1">Daily reminders start this far ahead; then again at 30 and 7 days.</p>
+          </div>
+          <div>
             <label className="block text-xs font-medium mb-1">Late Arrival Grace (mins)</label>
             <input type="number" min={0} value={Number(settings.attendance_grace_minutes || 10)} onChange={(e) => setSettings({ ...settings, attendance_grace_minutes: Number(e.target.value) })} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
           </div>
@@ -220,6 +230,10 @@ export function AdminSettingsPage() {
             <label className="flex items-center gap-2 text-xs">
               <input type="checkbox" checked={Boolean(settings.require_two_factor_admins)} onChange={(e) => setSettings({ ...settings, require_two_factor_admins: e.target.checked })} />
               Require two-factor authentication for owners &amp; admins
+            </label>
+            <label className="flex items-center gap-2 text-xs">
+              <input type="checkbox" checked={settings.daily_reminders_enabled !== false} onChange={(e) => setSettings({ ...settings, daily_reminders_enabled: e.target.checked })} />
+              Automatic daily expiry / probation / interview reminders
             </label>
           </div>
         </div>

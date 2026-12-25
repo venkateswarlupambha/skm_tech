@@ -35,6 +35,14 @@ export interface AppConfig {
   /** Encrypts 2FA secrets at rest (AES-256-GCM). Set a long random value in
    *  production; changing it invalidates existing 2FA secrets. */
   appSecret?: string;
+  /** Automatic daily reminders scheduler (in-process). Default on;
+   *  REMINDERS_ENABLED=false turns it off (manual "Run now" still works). */
+  remindersEnabled?: boolean;
+  /** Daily reminder time "HH:MM" in reminderTimezone (default 07:00 Europe/London). */
+  reminderTime?: string;
+  reminderTimezone?: string;
+  /** Optional override: run at this UTC hour instead (REMINDER_HOUR_UTC, 0-23). */
+  reminderHourUtc?: number | null;
 }
 
 export function loadConfig(): AppConfig {
@@ -73,6 +81,12 @@ export function loadConfig(): AppConfig {
     smtpPass: process.env.SMTP_PASS || '',
     mailFrom: process.env.MAIL_FROM || '',
     appSecret: process.env.APP_SECRET || '',
+    remindersEnabled: process.env.REMINDERS_ENABLED !== 'false',
+    reminderTime: process.env.REMINDER_TIME || '07:00',
+    reminderTimezone: process.env.REMINDER_TIMEZONE || 'Europe/London',
+    reminderHourUtc: process.env.REMINDER_HOUR_UTC !== undefined && process.env.REMINDER_HOUR_UTC !== ''
+      ? Number(process.env.REMINDER_HOUR_UTC)
+      : null,
     platformAdminEmails: (process.env.PLATFORM_ADMIN_EMAILS || '')
       .split(',').map((e) => e.trim().toLowerCase()).filter(Boolean),
     stripeSecretKey: process.env.STRIPE_SECRET_KEY || '',

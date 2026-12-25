@@ -19,7 +19,8 @@ import {
   getRelativeStoragePath,
   sendPrivateFile,
 } from '../storage/fileStorage.js';
-import { findDueReminders, runReminders } from '../services/reminderService.js';
+import { findDueReminders, normaliseLeadDays, REMINDER_LEAD_DAY_OPTIONS } from '../services/reminderService.js';
+import { getReminderStatus, runRemindersNow } from '../services/reminderScheduler.js';
 import { runWithRlsBypass } from '../db/tenantContext.js';
 
 export function createAdminRoutes(db: DB, config: AppConfig): Router {
@@ -175,16 +176,18 @@ export function createAdminRoutes(db: DB, config: AppConfig): Router {
     });
   });
 
-  // Compliance reminders (RTW/visa/passport/probation/document expiry):
-  // preview what is due, then run to email + notify (deduplicated per window).
+  // Compliance reminders (RTW/visa/passport/probation/document expiry +
+  // upcoming interviews): preview what is due, automatic daily status
+  // (last/next run), and a manual run (deduplicated per window).
   router.get('/reminders', requireAuth, requireStrictAdmin, async (req, res) => {
-    const due = await findDueReminders(db, undefined, req.auth!.companyId);
-    res.json({ due, pending: due.filter((r) => !r.alreadySent).length });
+    const status = await getReminderStatus(db, config, req.auth!.companyId);
+    const due = await findDueReminders(db, undefined, req.auth!.companyId, status.leadDays);
+    res.json({ due, pending: due.filter((r) => !r.alreadySent).length, status });
   });
 
   router.post('/reminders/run', requireAuth, requireStrictAdmin, async (req, res, next) => {
     try {
-      res.json(await runReminders(db, config, req.auth!.userId, req.auth!.companyId));
+      res.json(await runRemindersNow(db, config, req.auth!.userId, req.auth!.companyId));
     } catch (err) { next(err); }
   });
 
@@ -333,6 +336,7 @@ export function createAdminRoutes(db: DB, config: AppConfig): Router {
         'task_priorities','support_categories','calendar_min_year','calendar_max_year',
         'verification_require_notes_on_reject','report_default_format','session_idle_minutes',
         'max_failed_logins','lockout_minutes','require_two_factor_admins',
+        'daily_reminders_enabled','reminder_lead_days',
       ]);
       const body: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(rawBody)) {
@@ -349,6 +353,17 @@ export function createAdminRoutes(db: DB, config: AppConfig): Router {
       if (typeof body.timezone === 'string' && !isValidTimezone(body.timezone)) {
         res.status(400).json({ error: 'Invalid IANA timezone identifier' });
         return;
+      }
+      if (body.daily_reminders_enabled !== undefined && typeof body.daily_reminders_enabled !== 'boolean') {
+        res.status(400).json({ error: 'daily_reminders_enabled must be true or false' });
+        return;
+      }
+      if (body.reminder_lead_days !== undefined) {
+        if (!(REMINDER_LEAD_DAY_OPTIONS as readonly number[]).includes(Number(body.reminder_lead_days))) {
+          res.status(400).json({ error: `reminder_lead_days must be one of ${REMINDER_LEAD_DAY_OPTIONS.join(', ')}` });
+          return;
+        }
+        body.reminder_lead_days = normaliseLeadDays(body.reminder_lead_days);
       }
       const prev = await getAllSettings(db, req.auth!.companyId);
       const updated = await updateSettings(db, body, req.auth!.userId, req.auth!.companyId);

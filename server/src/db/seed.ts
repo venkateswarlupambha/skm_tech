@@ -75,6 +75,9 @@ export const DEFAULT_SETTINGS: Record<string, unknown> = {
   max_failed_logins: 5,
   lockout_minutes: 15,
   require_two_factor_admins: false,
+  // Automatic daily expiry/probation/interview reminders (Phase 10).
+  daily_reminders_enabled: true,
+  reminder_lead_days: 90,
 };
 
 

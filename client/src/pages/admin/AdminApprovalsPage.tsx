@@ -15,6 +15,19 @@ interface ApprovalsPayload {
   items: Record<string, Row[]>;
 }
 
+interface ReminderStatus {
+  schedulerEnabled: boolean;
+  companyEnabled: boolean;
+  leadDays: number;
+  schedule: string;
+  nextRunAt: string | null;
+  lastRun: {
+    kind: string; triggerSource: string; status: string;
+    due: number; sent: number; emailed: number;
+    startedAt: string; finishedAt: string | null;
+  } | null;
+}
+
 const SECTIONS: Array<{
   key: string;
   title: string;
@@ -88,6 +101,8 @@ export function AdminApprovalsPage() {
   const [success, setSuccess] = useState<string | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [prepared, setPrepared] = useState<Array<{ to: string; subject: string; text: string }>>([]);
+  const [reminderStatus, setReminderStatus] = useState<ReminderStatus | null>(null);
+  const [reminderPending, setReminderPending] = useState<number | null>(null);
   const navigate = useNavigate();
   const { user } = useAuth();
   const isAdmin = (user?.roleName === 'admin' || user?.roleName === 'owner');
@@ -133,6 +148,7 @@ export function AdminApprovalsPage() {
         '/api/admin/reminders/run', { method: 'POST', body: JSON.stringify({}) }
       );
       setPrepared(res.prepared || []);
+      await loadReminderStatus();
       setSuccess(
         res.sent === 0
           ? `No new reminders to send (${res.due} due item(s), ${res.skippedAlreadySent} already reminded for this window).`
@@ -143,10 +159,20 @@ export function AdminApprovalsPage() {
     } finally { setBusyKey(null); }
   };
 
+  const loadReminderStatus = async () => {
+    if (!isAdmin) return;
+    try {
+      const res = await apiFetch<{ pending: number; status: ReminderStatus }>('/api/admin/reminders');
+      setReminderStatus(res.status);
+      setReminderPending(res.pending);
+    } catch { /* status card is best-effort; approvals still load */ }
+  };
+
   const load = async () => {
     setLoading(true);
     try {
       setData(await apiFetch<ApprovalsPayload>('/api/admin/approvals'));
+      await loadReminderStatus();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load approvals');
     } finally {
@@ -168,7 +194,7 @@ export function AdminApprovalsPage() {
             {isAdmin && (
               <button type="button" onClick={runReminders} disabled={busyKey === 'reminders'}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg btn-brand text-xs font-semibold disabled:opacity-60">
-                <Mail className="w-3.5 h-3.5" /> {busyKey === 'reminders' ? 'Sending…' : 'Send Expiry / Probation Reminders'}
+                <Mail className="w-3.5 h-3.5" /> {busyKey === 'reminders' ? 'Sending…' : 'Run reminders now'}
               </button>
             )}
             <button type="button" onClick={load} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-300 text-xs font-medium hover:bg-slate-50">
@@ -190,6 +216,57 @@ export function AdminApprovalsPage() {
             </div>
           ))}
         </div>
+      )}
+
+
+      {isAdmin && reminderStatus && (
+        <section className="card shadow-xs p-4 mb-5" aria-label="Automatic daily reminders">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                <CalendarClock className="w-4 h-4 text-brand" /> Automatic daily reminders
+                <span className={`px-1.5 py-0.5 rounded-full text-[11px] font-bold ${reminderStatus.schedulerEnabled && reminderStatus.companyEnabled ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-700'}`}>
+                  {reminderStatus.schedulerEnabled && reminderStatus.companyEnabled ? 'On' : 'Off'}
+                </span>
+              </h2>
+              <p className="text-xs text-slate-500 mt-1">
+                Visa, passport, document and probation expiries (up to {reminderStatus.leadDays} days ahead)
+                and interviews in the next 48 hours — emailed and notified automatically, once per window.
+              </p>
+              <dl className="mt-2 grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                <div>
+                  <dt className="text-slate-400">Schedule</dt>
+                  <dd className="font-medium text-slate-800">Daily at {reminderStatus.schedule}</dd>
+                </div>
+                <div>
+                  <dt className="text-slate-400">Last run</dt>
+                  <dd className="font-medium text-slate-800">
+                    {reminderStatus.lastRun
+                      ? `${formatDateTime(reminderStatus.lastRun.finishedAt || reminderStatus.lastRun.startedAt)} (${reminderStatus.lastRun.triggerSource}, ${reminderStatus.lastRun.sent} sent)`
+                      : 'Not run yet'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-slate-400">Next run</dt>
+                  <dd className="font-medium text-slate-800">
+                    {reminderStatus.nextRunAt ? formatDateTime(reminderStatus.nextRunAt) : '—'}
+                    {reminderPending != null ? ` • ${reminderPending} pending now` : ''}
+                  </dd>
+                </div>
+              </dl>
+              {!reminderStatus.companyEnabled && (
+                <p className="text-xs text-amber-700 mt-2">Turned off for your company in Settings. Manual runs still work.</p>
+              )}
+              {!reminderStatus.schedulerEnabled && (
+                <p className="text-xs text-amber-700 mt-2">The automatic scheduler is disabled on the server. Manual runs still work.</p>
+              )}
+            </div>
+            <button type="button" onClick={runReminders} disabled={busyKey === 'reminders'}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg btn-brand text-xs font-semibold disabled:opacity-60 shrink-0">
+              <Mail className="w-3.5 h-3.5" /> {busyKey === 'reminders' ? 'Sending…' : 'Run now'}
+            </button>
+          </div>
+        </section>
       )}
 
       {data && data.total === 0 ? (

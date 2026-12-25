@@ -391,7 +391,7 @@ const TENANT_TABLES = [
   'audit_logs','account_invites','app_settings','job_openings','candidates','candidate_interviews',
   'candidate_notes','document_acceptances','reminder_log','employee_import_runs',
   'platform_support_tickets','platform_support_messages','error_logs',
-  'two_factor_backup_codes','two_factor_challenges',
+  'two_factor_backup_codes','two_factor_challenges','reminder_runs',
 ];
 
 /** Primary tenant tables where company_id is enforced NOT NULL after backfill.
@@ -404,7 +404,7 @@ const COMPANY_ID_NOT_NULL = [
   'document_categories','documents','payslips','notifications','support_tickets','announcements',
   'audit_logs','account_invites','app_settings','job_openings','candidates','employee_import_runs',
   'platform_support_tickets','platform_support_messages',
-  'two_factor_backup_codes','two_factor_challenges',
+  'two_factor_backup_codes','two_factor_challenges','reminder_runs',
 ];
 
 /** Global single-column UNIQUEs that must become per-company composites. */
