@@ -22,8 +22,8 @@ export const IMPORT_TEMPLATE_HEADERS = [
 
 export const IMPORT_TEMPLATE_CSV =
   IMPORT_TEMPLATE_HEADERS.join(',') + '\n' +
-  'Jane Smith,jane.smith@example.co.uk,SKM-0101,07123456789,Operations,Care Assistant,,full_time,active,01/04/2023,,30/06/2023,"1 High Street, London",John Smith,07987654321,,Verified,,,\n' +
-  'Old Employee,old.employee@example.co.uk,SKM-0042,,Engineering,Technician,,full_time,terminated,15/01/2021,31/03/2024,,,,,,,,,\n';
+  'Jane Smith,jane.smith@example.co.uk,EMP-0101,07123456789,Operations,Care Assistant,,full_time,active,01/04/2023,,30/06/2023,"1 High Street, London",John Smith,07987654321,,Verified,,,\n' +
+  'Old Employee,old.employee@example.co.uk,EMP-0042,,Engineering,Technician,,full_time,terminated,15/01/2021,31/03/2024,,,,,,,,,\n';
 
 const HEADER_ALIASES: Record<string, string> = {
   full_name: 'full_name', fullname: 'full_name', name: 'full_name', employee_name: 'full_name',
@@ -280,7 +280,7 @@ export async function commitEmployeeImport(
         userId = Number(uRes.lastInsertRowid);
         createdAccounts++;
       }
-      const empCode = d.employee_code || `SKM-${String(seq).padStart(4, '0')}`;
+      const empCode = d.employee_code || `EMP-${String(seq).padStart(4, '0')}`;
       seq++;
       const eRes = await tx.prepare(
         `INSERT INTO employees (

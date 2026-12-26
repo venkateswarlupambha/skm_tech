@@ -21,7 +21,7 @@ describe('Teamware — Extended Lifecycle, Leave, Tasks, CSV Import, Login Rules
   let empId: number;
 
   beforeAll(async () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'skm-ems-ext-'));
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'teamware-ems-ext-'));
     const testDb = await createTestDatabase();
     db = testDb.db;
     cleanupDb = testDb.cleanup;
@@ -38,8 +38,8 @@ describe('Teamware — Extended Lifecycle, Leave, Tasks, CSV Import, Login Rules
       lockoutMinutes: 15,
       cookieSecure: false,
       seedAdminUsername: 'superadmin',
-      seedAdminEmail: 'superadmin@skmtech.local',
-      seedAdminPassword: 'ChangeMe@SKM2026!',
+      seedAdminEmail: 'superadmin@teamware.local',
+      seedAdminPassword: 'ChangeMe@Team2026!',
     };
     ensureStorageBuckets(config.storageDir);
     await seedDatabase(db, config);
@@ -50,13 +50,13 @@ describe('Teamware — Extended Lifecycle, Leave, Tasks, CSV Import, Login Rules
 
     await adminAgent.post('/api/auth/login').send({
       identifier: 'superadmin',
-      password: 'ChangeMe@SKM2026!',
+      password: 'ChangeMe@Team2026!',
     });
 
     const hire = await adminAgent.post('/api/employees').send({
-      employeeCode: 'SKM-2001',
+      employeeCode: 'EMP-2001',
       fullName: 'Diana Prince',
-      email: 'diana@skmtech.local',
+      email: 'diana@teamware.local',
       jobTitle: 'Analyst',
       startDate: '2026-01-01',
       createAccount: true,
@@ -88,7 +88,7 @@ describe('Teamware — Extended Lifecycle, Leave, Tasks, CSV Import, Login Rules
     });
     expect(res.status).toBe(200);
     expect(res.body.employee.phone).toBe('+44 7700 900123');
-    expect(res.body.employee.employee_code).toBe('SKM-2001');
+    expect(res.body.employee.employee_code).toBe('EMP-2001');
     expect(res.body.employee.employment_status).toBe('active');
     expect(res.body.employee.verification_status).toBe('not_submitted');
   });
@@ -206,7 +206,7 @@ describe('Teamware — Extended Lifecycle, Leave, Tasks, CSV Import, Login Rules
   it('CSV Timesheet import supports conflict skip and update modes', async () => {
     const csvContent = [
       'Employee ID,Date,Clock In,Clock Out,Break',
-      'SKM-2001,2026-03-10,09:00,17:30,30',
+      'EMP-2001,2026-03-10,09:00,17:30,30',
     ].join('\n');
 
     const prev = await adminAgent

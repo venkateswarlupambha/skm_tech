@@ -68,7 +68,7 @@ export function loadConfig(): AppConfig {
     lockoutMinutes: Number(process.env.LOCKOUT_MINUTES || 15),
     cookieSecure: process.env.COOKIE_SECURE === 'true',
     seedAdminUsername: process.env.SEED_ADMIN_USERNAME || 'admin1',
-    seedAdminEmail: process.env.SEED_ADMIN_EMAIL || 'admin@skmtech.local',
+    seedAdminEmail: process.env.SEED_ADMIN_EMAIL || 'admin@teamware.local',
     // No hard-coded fallback password: a fresh install must set
     // SEED_ADMIN_PASSWORD in .env (seed refuses to create the first
     // admin without one).

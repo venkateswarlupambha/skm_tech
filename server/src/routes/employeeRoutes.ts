@@ -620,7 +620,7 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
 
         const nextSeq =
           (await db.prepare(`SELECT COALESCE(MAX(id), 0) + 1 AS n FROM employees`).get() as { n: number }).n;
-        const empCode = data.employeeCode || `SKM-${String(nextSeq).padStart(4, '0')}`;
+        const empCode = data.employeeCode || `EMP-${String(nextSeq).padStart(4, '0')}`;
 
         const eRes = await db
         .prepare(

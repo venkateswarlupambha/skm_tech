@@ -23,7 +23,7 @@ describe('Phase 4 — Help/tour state & expiry visibility', () => {
   let employeeId: number;
 
   beforeAll(async () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'skm-phase4-'));
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'teamware-phase4-'));
     const testDb = await createTestDatabase();
     db = testDb.db;
     cleanupDb = testDb.cleanup;
@@ -41,8 +41,8 @@ describe('Phase 4 — Help/tour state & expiry visibility', () => {
       lockoutMinutes: 15,
       cookieSecure: false,
       seedAdminUsername: 'superadmin',
-      seedAdminEmail: 'superadmin@skmtech.local',
-      seedAdminPassword: 'ChangeMe@SKM2026!',
+      seedAdminEmail: 'superadmin@teamware.local',
+      seedAdminPassword: 'ChangeMe@Team2026!',
       stripeSecretKey: '',
       stripeWebhookSecret: '',
       stripePrices: {

@@ -351,6 +351,14 @@ export function createDatabase(databaseUrl: string): DB {
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 10_000,
   });
+  // An idle connection can drop when the network blips (Wi-Fi change, laptop
+  // sleep, Supabase restart). pg emits that as an 'error' on the pool; with
+  // no listener Node treats it as unhandled and the whole server crashes.
+  // Log it instead — the pool discards the dead client and opens a fresh
+  // one on the next query.
+  pool.on('error', (err) => {
+    console.error(`[db] idle connection lost (${(err as NodeJS.ErrnoException).code || err.message}); will reconnect on next query`);
+  });
 
   const db: DB = {
     pool,
@@ -420,7 +428,7 @@ const PER_COMPANY_UNIQUES: Array<[string, string]> = [
 /**
  * Phase 3 multi-tenancy migration. Idempotent: safe to run on every boot and
  * on a pre-Phase-3 database. Existing rows are backfilled into a default
- * company (named from the existing company_name setting, else 'SKM TECH')
+ * company (named from the existing company_name setting, else 'My Company')
  * on the business plan with no employee limit, so the current deployment
  * keeps working unchanged. NOTE: this is application-level isolation; enable
  * Postgres RLS as defence-in-depth before exposing the DB to other clients.
@@ -452,7 +460,7 @@ async function migrateMultiTenancy(db: DB): Promise<void> {
   // Default company for pre-existing data.
   let defaultCompany = (await db.prepare(`SELECT id FROM companies ORDER BY id ASC LIMIT 1`).get()) as { id: number } | undefined;
   if (!defaultCompany) {
-    let name = 'SKM TECH';
+    let name = 'My Company';
     try {
       const row = (await db.prepare(`SELECT value_json FROM app_settings WHERE key = 'company_name'`).get()) as { value_json: string } | undefined;
       if (row) {
@@ -460,7 +468,7 @@ async function migrateMultiTenancy(db: DB): Promise<void> {
         if (typeof parsed === 'string' && parsed.trim()) name = parsed.trim();
       }
     } catch { /* keep default name */ }
-    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'skm-tech';
+    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'my-company';
     const res = await db.prepare(
       `INSERT INTO companies (name, slug, status, plan, employee_limit, brand_color, logo_path, subscription_status, created_at, updated_at)
        VALUES (?, ?, 'active', 'business', NULL, '#2563eb', '', 'active', ?, ?)`

@@ -113,7 +113,7 @@ export async function resolvePrivateStoragePath(storageDir: string, storedPath: 
     );
     if (!res.ok) throw new Error(`Could not download stored file (${res.status})`);
     const buffer = Buffer.from(await res.arrayBuffer());
-    const tmp = path.join(os.tmpdir(), `skm-${crypto.randomBytes(8).toString('hex')}-${path.basename(remote.key)}`);
+    const tmp = path.join(os.tmpdir(), `teamware-${crypto.randomBytes(8).toString('hex')}-${path.basename(remote.key)}`);
     fs.writeFileSync(tmp, buffer);
     return tmp;
   }

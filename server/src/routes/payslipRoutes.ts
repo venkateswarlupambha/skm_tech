@@ -181,7 +181,7 @@ export function createPayslipRoutes(db: DB, config: AppConfig): Router {
         for (const f of files) {
           let empId = singleEmployeeId || bulkAssignments[f.originalname] || null;
           if (!empId) {
-            // Auto-match by employee code in filename e.g. SKM-0002_2026_11.pdf
+            // Auto-match by employee code in filename e.g. EMP-0002_2026_11.pdf
             const matched = allEmployees.find((e) =>
               f.originalname.toLowerCase().includes(e.employee_code.toLowerCase())
             );

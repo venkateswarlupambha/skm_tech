@@ -58,6 +58,21 @@ function parseCsvLine(line: string): string[] {
   return result;
 }
 
+/**
+ * Read an uploaded import file from wherever it is stored. Supabase-stored
+ * files (supabase://…) are downloaded to a temp file, parsed, then the temp
+ * copy is deleted; local files are read in place.
+ */
+async function readStoredSpreadsheet(storageDir: string, storedPath: string, ext: string): Promise<ParsedSheet> {
+  const absPath = await resolvePrivateStoragePath(storageDir, storedPath);
+  const isTemp = storedPath.startsWith('supabase://');
+  try {
+    return await readSpreadsheet(absPath, ext);
+  } finally {
+    if (isTemp) fs.rmSync(absPath, { force: true });
+  }
+}
+
 async function readSpreadsheet(absPath: string, ext: string): Promise<ParsedSheet> {
   if (ext === '.csv') {
     const content = fs.readFileSync(absPath, 'utf8').replace(/^\uFEFF/, '');
@@ -223,7 +238,7 @@ export function createTimesheetRoutes(db: DB, config: AppConfig): Router {
         return;
       }
       const ext = path.extname(req.file.originalname).toLowerCase();
-      const sheet = await readSpreadsheet(req.file.path, ext);
+      const sheet = await readStoredSpreadsheet(config.storageDir, getRelativeStoragePath(config.storageDir, req.file.path), ext);
       if (sheet.headers.length === 0 || sheet.rows.length === 0) {
         res.status(400).json({ error: 'The uploaded file is empty or has no data rows' });
         return;
@@ -289,8 +304,7 @@ export function createTimesheetRoutes(db: DB, config: AppConfig): Router {
         })
         .parse(req.body.mapping);
 
-      const absPath = await resolvePrivateStoragePath(config.storageDir, imp.stored_path);
-      const sheet = await readSpreadsheet(absPath, `.${imp.file_type}`);
+      const sheet = await readStoredSpreadsheet(config.storageDir, imp.stored_path, `.${imp.file_type}`);
 
       const employees = await db.prepare(`SELECT id, employee_code, full_name FROM employees WHERE company_id = ?`).all(req.auth!.companyId) as Array<{
         id: number;
@@ -424,8 +438,7 @@ export function createTimesheetRoutes(db: DB, config: AppConfig): Router {
       }
 
       const mapping = JSON.parse(imp.column_mapping_json || '{}') as Record<string, string>;
-      const absPath = await resolvePrivateStoragePath(config.storageDir, imp.stored_path);
-      const sheet = await readSpreadsheet(absPath, `.${imp.file_type}`);
+      const sheet = await readStoredSpreadsheet(config.storageDir, imp.stored_path, `.${imp.file_type}`);
       const tz = await getCompanyTimezone(db, req.auth!.companyId);
       const now = nowIso();
 

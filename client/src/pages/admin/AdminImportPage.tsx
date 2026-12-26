@@ -18,8 +18,8 @@ interface CommitResult {
 }
 
 const SAMPLE = `full_name,email,employee_code,department,job_title,employment_type,employment_status,start_date,end_date
-Jane Smith,jane.smith@example.co.uk,SKM-0101,Operations,Care Assistant,full_time,active,01/04/2023,
-Old Employee,old.employee@example.co.uk,SKM-0042,Engineering,Technician,full_time,terminated,15/01/2021,31/03/2024`;
+Jane Smith,jane.smith@example.co.uk,EMP-0101,Operations,Care Assistant,full_time,active,01/04/2023,
+Old Employee,old.employee@example.co.uk,EMP-0042,Engineering,Technician,full_time,terminated,15/01/2021,31/03/2024`;
 
 export function AdminImportPage() {
   const navigate = useNavigate();

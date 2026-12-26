@@ -416,7 +416,7 @@ export function createHiringRoutes(db: DB, config: AppConfig): Router {
         const newUserId = Number(uRes.lastInsertRowid);
 
         const seq = (await tx.prepare(`SELECT COALESCE(MAX(id), 0) + 1 AS n FROM employees`).get() as { n: number }).n;
-        const empCode = data.employeeCode || `SKM-${String(seq).padStart(4, '0')}`;
+        const empCode = data.employeeCode || `EMP-${String(seq).padStart(4, '0')}`;
         const eRes = await tx.prepare(
           `INSERT INTO employees (
             company_id, user_id, employee_code, full_name, email, phone, department_id, job_title,

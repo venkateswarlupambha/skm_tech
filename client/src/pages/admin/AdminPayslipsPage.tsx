@@ -129,7 +129,7 @@ export function AdminPayslipsPage() {
       <Modal open={uploadOpen} onClose={() => setUploadOpen(false)} title="Upload Official Payslip(s)">
         <form onSubmit={handleUpload} className="space-y-3">
           <div>
-            <label className="block text-xs font-medium mb-1">Employee (for single upload, or leave blank for bulk filename matching e.g. SKM-0002.pdf)</label>
+            <label className="block text-xs font-medium mb-1">Employee (for single upload, or leave blank for bulk filename matching e.g. EMP-0002.pdf)</label>
             <select value={form.employeeId} onChange={(e) => setForm({ ...form, employeeId: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white">
               <option value="">Auto-match by Employee ID in filename (Bulk)</option>
               {employees.map((e) => <option key={e.id} value={e.id}>{e.full_name} ({e.employee_code})</option>)}

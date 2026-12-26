@@ -46,7 +46,7 @@ export const ACTIONS = [
 ] as const;
 
 export const DEFAULT_SETTINGS: Record<string, unknown> = {
-  company_name: 'SKM TECH PVT LTD',
+  company_name: 'My Company',
   company_logo_path: '',
   brand_color: '#2563eb',
   company_email: '',
@@ -356,9 +356,9 @@ async function seedDatabaseInner(db: DB, config: AppConfig): Promise<void> {
     if (!defaultCompany) {
       const res = await db.prepare(
         `INSERT INTO companies (name, slug, status, plan, employee_limit, brand_color, logo_path, subscription_status, created_at, updated_at)
-         VALUES ('SKM TECH', 'skm-tech', 'active', 'business', NULL, '#2563eb', '', 'active', ?, ?)`
+         VALUES ('My Company', 'my-company', 'active', 'business', NULL, '#2563eb', '', 'active', ?, ?)`
       ).run(ts, ts);
-      defaultCompany = { id: Number(res.lastInsertRowid), name: 'SKM TECH' };
+      defaultCompany = { id: Number(res.lastInsertRowid), name: 'My Company' };
     }
     const companyId = defaultCompany.id;
 
@@ -390,7 +390,7 @@ async function seedDatabaseInner(db: DB, config: AppConfig): Promise<void> {
 
       await db.prepare(
         `INSERT INTO employees (company_id, user_id, employee_code, full_name, email, department_id, job_title, employment_type, employment_status, start_date, onboarding_status, verification_status, created_at, updated_at)
-         VALUES (?, ?, 'SKM-0001', 'System Administrator', ?, ?, 'Administrator', 'full_time', 'active', ?, 'completed', 'verified', ?, ?)`
+         VALUES (?, ?, 'EMP-0001', 'System Administrator', ?, ?, 'Administrator', 'full_time', 'active', ?, 'completed', 'verified', ?, ?)`
       ).run(companyId, userId, config.seedAdminEmail, adminDept?.id ?? null, ts.slice(0, 10), ts, ts);
     }
   });

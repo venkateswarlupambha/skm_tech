@@ -31,7 +31,7 @@ describe('Teamware — End-to-End API, Workflow & Security Suite', () => {
   let emp1ShiftId: number;
 
   beforeAll(async () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'skm-ems-test-'));
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'teamware-ems-test-'));
     const testDb = await createTestDatabase();
     db = testDb.db;
     cleanupDb = testDb.cleanup;
@@ -48,8 +48,8 @@ describe('Teamware — End-to-End API, Workflow & Security Suite', () => {
       lockoutMinutes: 15,
       cookieSecure: false,
       seedAdminUsername: 'superadmin',
-      seedAdminEmail: 'superadmin@skmtech.local',
-      seedAdminPassword: 'ChangeMe@SKM2026!',
+      seedAdminEmail: 'superadmin@teamware.local',
+      seedAdminPassword: 'ChangeMe@Team2026!',
     };
     ensureStorageBuckets(config.storageDir);
     await seedDatabase(db, config);
@@ -83,7 +83,7 @@ describe('Teamware — End-to-End API, Workflow & Security Suite', () => {
     // Login Super Admin
     const loginRes = await adminAgent.post('/api/auth/login').send({
       identifier: 'superadmin',
-      password: 'ChangeMe@SKM2026!',
+      password: 'ChangeMe@Team2026!',
     });
     expect(loginRes.status).toBe(200);
     expect(loginRes.body.user.roleName).toBe('admin');
@@ -100,9 +100,9 @@ describe('Teamware — End-to-End API, Workflow & Security Suite', () => {
     const opsDept = deptRes.body.departments.find((d: { code: string }) => d.code === 'OPS');
 
     const hire1 = await adminAgent.post('/api/employees').send({
-      employeeCode: 'SKM-1001',
+      employeeCode: 'EMP-1001',
       fullName: 'Alice Johnson',
-      email: 'alice@skmtech.local',
+      email: 'alice@teamware.local',
       departmentId: engDept.id,
       jobTitle: 'Software Engineer',
       startDate: '2026-01-15',
@@ -115,9 +115,9 @@ describe('Teamware — End-to-End API, Workflow & Security Suite', () => {
     emp1Id = hire1.body.employee.id;
 
     const hire2 = await adminAgent.post('/api/employees').send({
-      employeeCode: 'SKM-1002',
+      employeeCode: 'EMP-1002',
       fullName: 'Bob Smith',
-      email: 'bob@skmtech.local',
+      email: 'bob@teamware.local',
       departmentId: opsDept.id,
       jobTitle: 'Operations Analyst',
       startDate: '2026-02-01',
@@ -130,9 +130,9 @@ describe('Teamware — End-to-End API, Workflow & Security Suite', () => {
     emp2Id = hire2.body.employee.id;
 
     const hireMgr = await adminAgent.post('/api/employees').send({
-      employeeCode: 'SKM-1003',
+      employeeCode: 'EMP-1003',
       fullName: 'Carol Manager',
-      email: 'carol@skmtech.local',
+      email: 'carol@teamware.local',
       departmentId: engDept.id,
       jobTitle: 'Engineering Manager',
       startDate: '2025-05-01',
@@ -174,7 +174,7 @@ describe('Teamware — End-to-End API, Workflow & Security Suite', () => {
 
     // Employees log in
     expect((await emp1Agent.post('/api/auth/login').send({ identifier: 'alice', password: 'Password@1001' })).status).toBe(200);
-    expect((await emp2Agent.post('/api/auth/login').send({ identifier: 'bob@skmtech.local', password: 'Password@1002New' })).status).toBe(200);
+    expect((await emp2Agent.post('/api/auth/login').send({ identifier: 'bob@teamware.local', password: 'Password@1002New' })).status).toBe(200);
     expect((await managerAgent.post('/api/auth/login').send({ identifier: 'carol', password: 'Password@1003' })).status).toBe(200);
   });
 
@@ -292,8 +292,8 @@ describe('Teamware — End-to-End API, Workflow & Security Suite', () => {
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('Timesheet');
     ws.addRow(['Employee ID', 'Date', 'Clock In', 'Clock Out', 'Break']);
-    ws.addRow(['SKM-1001', '2025-11-10', '09:00', '18:00', '60']);
-    ws.addRow(['SKM-9999', '2025-11-10', '09:00', '18:00', '30']); // missing employee
+    ws.addRow(['EMP-1001', '2025-11-10', '09:00', '18:00', '60']);
+    ws.addRow(['EMP-9999', '2025-11-10', '09:00', '18:00', '30']); // missing employee
     await wb.xlsx.writeFile(xlsxPath);
 
     const prevRes = await adminAgent
@@ -355,7 +355,7 @@ describe('Teamware — End-to-End API, Workflow & Security Suite', () => {
       .field('employeeId', String(emp1Id))
       .field('payMonth', '11')
       .field('payYear', '2026')
-      .attach('files', samplePdf, 'SKM-1001_Nov2026.pdf');
+      .attach('files', samplePdf, 'EMP-1001_Nov2026.pdf');
     expect(payUp.status).toBe(201);
     emp1PayslipId = payUp.body.createdIds[0];
 

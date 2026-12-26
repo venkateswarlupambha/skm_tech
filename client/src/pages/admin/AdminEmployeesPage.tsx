@@ -298,7 +298,7 @@ export function AdminEmployeesPage() {
               <input
                 value={form.employeeCode}
                 onChange={(e) => setForm({ ...form, employeeCode: e.target.value })}
-                placeholder="e.g. SKM-0002"
+                placeholder="e.g. EMP-0002"
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
               />
             </div>

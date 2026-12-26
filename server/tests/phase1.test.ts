@@ -19,7 +19,7 @@ describe('Phase 1 — Invite links, offer letters, approvals, historical documen
   let empId: number;
 
   beforeAll(async () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'skm-phase1-'));
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'teamware-phase1-'));
     const testDb = await createTestDatabase();
     db = testDb.db;
     cleanupDb = testDb.cleanup;
@@ -37,18 +37,18 @@ describe('Phase 1 — Invite links, offer letters, approvals, historical documen
       lockoutMinutes: 15,
       cookieSecure: false,
       seedAdminUsername: 'superadmin',
-      seedAdminEmail: 'superadmin@skmtech.local',
-      seedAdminPassword: 'ChangeMe@SKM2026!',
+      seedAdminEmail: 'superadmin@teamware.local',
+      seedAdminPassword: 'ChangeMe@Team2026!',
       // No SMTP in tests: invite flow must return a prepared email.
     };
     ensureStorageBuckets(config.storageDir);
     await seedDatabase(db, config);
     app = createApp(db, config);
     adminAgent = request.agent(app);
-    await adminAgent.post('/api/auth/login').send({ identifier: 'superadmin', password: 'ChangeMe@SKM2026!' });
+    await adminAgent.post('/api/auth/login').send({ identifier: 'superadmin', password: 'ChangeMe@Team2026!' });
 
     const hire = await adminAgent.post('/api/employees').send({
-      employeeCode: 'SKM-3001',
+      employeeCode: 'EMP-3001',
       fullName: 'Priya Patel',
       email: 'priya@example.co.uk',
       jobTitle: 'Care Coordinator',

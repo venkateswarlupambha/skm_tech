@@ -37,7 +37,7 @@ describe('Phase 3 — Multi-company SaaS, tenant isolation & Stripe billing (dem
   let bCandidateId: number;
 
   beforeAll(async () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'skm-phase3-'));
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'teamware-phase3-'));
     const testDb = await createTestDatabase();
     db = testDb.db;
     cleanupDb = testDb.cleanup;
@@ -55,8 +55,8 @@ describe('Phase 3 — Multi-company SaaS, tenant isolation & Stripe billing (dem
       lockoutMinutes: 15,
       cookieSecure: false,
       seedAdminUsername: 'superadmin',
-      seedAdminEmail: 'superadmin@skmtech.local',
-      seedAdminPassword: 'ChangeMe@SKM2026!',
+      seedAdminEmail: 'superadmin@teamware.local',
+      seedAdminPassword: 'ChangeMe@Team2026!',
       // Demo billing: no secret key. Webhook secret set so signature
       // verification is exercised exactly as in live mode.
       stripeSecretKey: '',
@@ -74,7 +74,7 @@ describe('Phase 3 — Multi-company SaaS, tenant isolation & Stripe billing (dem
     await seedDatabase(db, config);
     app = createApp(db, config);
     adminAgent = request.agent(app);
-    await adminAgent.post('/api/auth/login').send({ identifier: 'superadmin', password: 'ChangeMe@SKM2026!' });
+    await adminAgent.post('/api/auth/login').send({ identifier: 'superadmin', password: 'ChangeMe@Team2026!' });
   });
 
   afterAll(async () => {
@@ -410,7 +410,7 @@ describe('Phase 3 — Multi-company SaaS, tenant isolation & Stripe billing (dem
 
   it('deactivation is owner-only, name-confirmed, and blocks session + login', async () => {
     // Default-company admin is not an owner
-    expect((await adminAgent.post('/api/company/deactivate').send({ confirmCompanyName: 'SKM TECH' })).status).toBe(403);
+    expect((await adminAgent.post('/api/company/deactivate').send({ confirmCompanyName: 'My Company' })).status).toBe(403);
     const wrong = await bAgent.post('/api/company/deactivate').send({ confirmCompanyName: 'Wrong Name' });
     expect(wrong.status).toBe(400);
     const ok = await bAgent.post('/api/company/deactivate').send({ confirmCompanyName: 'Beta Logistics Group' });

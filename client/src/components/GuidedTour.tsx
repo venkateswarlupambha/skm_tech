@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { X, ArrowLeft, ArrowRight, Check } from 'lucide-react';
 import { apiFetch } from '../api/client';
@@ -96,6 +96,8 @@ export function GuidedTour() {
   const [open, setOpen] = useState(false);
   const [index, setIndex] = useState(0);
   const [rect, setRect] = useState<Rect | null>(null);
+  const [cardHeight, setCardHeight] = useState(260);
+  const [viewport, setViewport] = useState({ w: typeof window !== 'undefined' ? window.innerWidth : 1024, h: typeof window !== 'undefined' ? window.innerHeight : 768 });
   const cardRef = useRef<HTMLDivElement>(null);
   const autoStartedFor = useRef<number | null>(null);
 
@@ -162,16 +164,45 @@ export function GuidedTour() {
       if (r.width === 0 || r.height === 0) { setRect(null); return; }
       setRect({ top: r.top, left: r.left, width: r.width, height: r.height });
     };
+    // Bring the target on screen first (e.g. Help at the bottom of a long
+    // sidebar), otherwise the spotlight and card land off-screen.
+    const target = document.querySelector(step.selector as string);
+    if (target) {
+      const r = target.getBoundingClientRect();
+      if (r.top < 0 || r.bottom > window.innerHeight) {
+        target.scrollIntoView({ block: 'center', inline: 'nearest' });
+      }
+    }
     measure();
     const t = window.setTimeout(measure, 120);
+    const t2 = window.setTimeout(measure, 400);
     window.addEventListener('resize', measure);
     window.addEventListener('scroll', measure, true);
     return () => {
       window.clearTimeout(t);
+      window.clearTimeout(t2);
       window.removeEventListener('resize', measure);
       window.removeEventListener('scroll', measure, true);
     };
   }, [open, step]);
+
+  // Measure the card's real height so it can always be kept inside the screen.
+  useLayoutEffect(() => {
+    if (!open) return;
+    const el = cardRef.current;
+    if (!el) return;
+    const update = () => setCardHeight(el.offsetHeight);
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [open, index]);
+
+  useEffect(() => {
+    const onResize = () => setViewport({ w: window.innerWidth, h: window.innerHeight });
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   // Focus the card and support keyboard navigation.
   useEffect(() => {
@@ -189,25 +220,39 @@ export function GuidedTour() {
   if (!open || !user || !step) return null;
 
   const isLast = index >= steps.length - 1;
-  const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
-  const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
-  const cardWidth = Math.min(360, vw - 32);
+  const vw = viewport.w;
+  const vh = viewport.h;
+  const margin = 16;
+  const gap = 14;
+  const cardWidth = Math.min(360, vw - margin * 2);
+  const h = Math.min(cardHeight, vh - margin * 2);
+  const clampTop = (top: number) => Math.max(margin, Math.min(top, vh - h - margin));
+  const clampLeft = (left: number) => Math.max(margin, Math.min(left, vw - cardWidth - margin));
 
   let cardStyle: React.CSSProperties;
   if (rect) {
-    const below = rect.top + rect.height + 14;
-    const placeBelow = below + 220 < vh;
-    cardStyle = {
-      width: cardWidth,
-      left: Math.max(16, Math.min(rect.left, vw - cardWidth - 16)),
-      top: placeBelow ? below : Math.max(16, rect.top - 234),
-    };
+    const spaceRight = vw - (rect.left + rect.width) - gap - margin;
+    const spaceBelow = vh - (rect.top + rect.height) - gap - margin;
+    const spaceAbove = rect.top - gap - margin;
+    let top: number;
+    let left: number;
+    if (spaceRight >= cardWidth && rect.width < vw / 3) {
+      // Narrow targets such as sidebar links: card to the right, level with it.
+      left = rect.left + rect.width + gap;
+      top = rect.top + rect.height / 2 - h / 2;
+    } else if (spaceBelow >= h) {
+      left = rect.left;
+      top = rect.top + rect.height + gap;
+    } else if (spaceAbove >= h) {
+      left = rect.left;
+      top = rect.top - gap - h;
+    } else {
+      left = rect.left;
+      top = vh - h - margin;
+    }
+    cardStyle = { width: cardWidth, left: clampLeft(left), top: clampTop(top), maxHeight: vh - margin * 2 };
   } else {
-    cardStyle = {
-      width: cardWidth,
-      left: (vw - cardWidth) / 2,
-      top: Math.max(24, vh / 2 - 140),
-    };
+    cardStyle = { width: cardWidth, left: (vw - cardWidth) / 2, top: clampTop(vh / 2 - h / 2), maxHeight: vh - margin * 2 };
   }
 
   return (
@@ -232,7 +277,7 @@ export function GuidedTour() {
       <div
         ref={cardRef}
         tabIndex={-1}
-        className="absolute bg-white rounded-2xl shadow-2xl p-5 outline-none transition-all duration-300"
+        className="absolute bg-white rounded-2xl shadow-2xl p-5 outline-none transition-all duration-300 overflow-y-auto"
         style={cardStyle}
       >
         <div className="flex items-start justify-between gap-3">

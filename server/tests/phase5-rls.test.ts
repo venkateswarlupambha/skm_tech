@@ -30,7 +30,7 @@ describe('Phase 5 — Postgres Row-Level Security (non-owner app role)', () => {
   let schema: string;
 
   beforeAll(async () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'skm-rls-'));
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'teamware-rls-'));
     const testDb = await createTestDatabase();
     ownerDb = testDb.db;
     cleanupDb = testDb.cleanup;
@@ -42,8 +42,8 @@ describe('Phase 5 — Postgres Row-Level Security (non-owner app role)', () => {
       storageDir: path.join(tmpDir, 'storage'), backupDir: path.join(tmpDir, 'backups'),
       sessionIdleMinutes: 480, sessionMaxHours: 24, maxFailedLogins: 5, lockoutMinutes: 15,
       cookieSecure: false,
-      seedAdminUsername: 'superadmin', seedAdminEmail: 'superadmin@skmtech.local',
-      seedAdminPassword: 'ChangeMe@SKM2026!',
+      seedAdminUsername: 'superadmin', seedAdminEmail: 'superadmin@teamware.local',
+      seedAdminPassword: 'ChangeMe@Team2026!',
       stripeSecretKey: '', stripeWebhookSecret: 'whsec_rls_test',
       stripePrices: {
         starter_monthly: '', starter_annual: '', growth_monthly: '',
