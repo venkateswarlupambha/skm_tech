@@ -124,7 +124,7 @@ export const HELP_GUIDES: HelpGuide[] = [
     roles: ['owner', 'admin'],
     keywords: 'import csv bulk historical past years spreadsheet upload dry run template',
     steps: [
-      'Go to Import history data (Owner/Admin only) and download the template, or load the sample data to see the format.',
+      'Go to Import employees (Owner/Admin only) and download the template, or try it with the example data to see the format.',
       'Fill in one row per employee. UK dates (DD/MM/YYYY) and ISO dates both work. Past joiners and leavers are fine — backdate start and end dates as far as you need.',
       'Upload or paste the CSV and run the dry-run preview. Nothing is saved yet.',
       'Read the row-by-row report: errors (missing fields, bad dates, duplicates) and warnings are listed so you can fix the file.',
@@ -136,7 +136,7 @@ export const HELP_GUIDES: HelpGuide[] = [
       'Tick “stop on any error” if you want an all-or-nothing import.',
       'Documents for past years can be uploaded afterwards and backdated into the right year folder.',
     ],
-    link: { to: '/import', label: 'Open Import history data' },
+    link: { to: '/import', label: 'Open Import employees' },
   }),
   g({
     slug: 'hiring-pipeline',

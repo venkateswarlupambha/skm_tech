@@ -340,7 +340,7 @@ export function createShiftRoutes(db: DB): Router {
 
       const now = nowIso();
       const createdIds: number[] = [];
-      await withTransaction(db, async () => {
+      await withTransaction(db, async (db) => {
         const insert = await db.prepare(
           `INSERT INTO shift_assignments (
             company_id, employee_id, department_id, shift_type_id, shift_date, start_time, end_time,
@@ -455,7 +455,7 @@ export function createShiftRoutes(db: DB): Router {
       let ruleId = 0;
       let createdCount = 0;
 
-      await withTransaction(db, async () => {
+      await withTransaction(db, async (db) => {
         const ruleRes = await db
         .prepare(
             `INSERT INTO recurring_shift_rules (
@@ -581,7 +581,7 @@ export function createShiftRoutes(db: DB): Router {
 
       const now = nowIso();
       let copied = 0;
-      await withTransaction(db, async () => {
+      await withTransaction(db, async (db) => {
         const ins = await db.prepare(
           `INSERT INTO shift_assignments (
             company_id, employee_id, department_id, shift_type_id, shift_date, start_time, end_time,
@@ -998,7 +998,7 @@ export function createShiftRoutes(db: DB): Router {
       }
 
       const now = nowIso();
-      await withTransaction(db, async () => {
+      await withTransaction(db, async (db) => {
         await db.prepare(
           `UPDATE shift_swaps SET status = ?, reviewed_by_user_id = ?, reviewed_at = ?, review_notes = ? WHERE id = ? AND company_id = ?`
         ).run(decision, req.auth!.userId, now, reviewNotes, swapId, req.auth!.companyId);

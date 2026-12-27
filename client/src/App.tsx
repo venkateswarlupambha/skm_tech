@@ -5,6 +5,7 @@ import { AppLayout } from './components/AppLayout';
 import { LoadingSpinner } from './components/UI';
 import { TeamwareLogo } from './components/TeamwareLogo';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { useFreeModeStatus } from './hooks/useFreeMode';
 const LandingPage = React.lazy(() => import('./pages/LandingPage').then((m) => ({ default: m.LandingPage })));
 const LoginPage = React.lazy(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })));
 const SignupPage = React.lazy(() => import('./pages/SignupPage').then((m) => ({ default: m.SignupPage })));
@@ -59,6 +60,14 @@ const PlatformConsolePage = React.lazy(() => import('./pages/support/PlatformCon
  *   /my, /my/leave, /my/payslips …              your own records
  * Old /admin/* and /employee/* links redirect to the new routes.
  */
+
+/** Checkout and portal pages only exist while paid billing is on; in free mode they go back to the plan page. */
+function PaidOnly({ children }: { children: React.ReactNode }) {
+  const free = useFreeModeStatus();
+  if (free === null) return <LoadingSpinner label="Loading…" />;
+  return free ? <Navigate to="/billing" replace /> : <>{children}</>;
+}
+
 function Lazy({ children }: { children: React.ReactNode }) {
   return (
     <React.Suspense fallback={<LoadingSpinner label="Loading…" />}>
@@ -210,8 +219,8 @@ export function App() {
           <Route path="/settings" element={<Protected requireOwnerOrAdmin><AdminSettingsPage /></Protected>} />
           <Route path="/billing" element={<Protected requireOwnerOrAdmin><AdminBillingPage /></Protected>} />
           <Route path="/company/billing" element={<Protected requireOwnerOrAdmin><AdminBillingPage /></Protected>} />
-          <Route path="/billing/demo-checkout" element={<Protected requireOwnerOrAdmin><DemoCheckoutPage /></Protected>} />
-          <Route path="/billing/demo-portal" element={<Protected requireOwnerOrAdmin><DemoPortalPage /></Protected>} />
+          <Route path="/billing/demo-checkout" element={<Protected requireOwnerOrAdmin><PaidOnly><DemoCheckoutPage /></PaidOnly></Protected>} />
+          <Route path="/billing/demo-portal" element={<Protected requireOwnerOrAdmin><PaidOnly><DemoPortalPage /></PaidOnly></Protected>} />
 
           {/* My space — your own records, whatever your role */}
           <Route path="/my" element={<Protected><EmployeeDashboardPage /></Protected>} />

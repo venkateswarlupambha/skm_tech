@@ -279,7 +279,7 @@ export function createLeaveRoutes(db: DB): Router {
       }
 
       const now = nowIso();
-      await withTransaction(db, async () => {
+      await withTransaction(db, async (db) => {
         await db.prepare(
           `UPDATE leave_requests SET status = ?, reviewed_by_user_id = ?, reviewed_at = ?, review_notes = ?, updated_at = ? WHERE id = ? AND company_id = ?`
         ).run(decision, req.auth!.userId, now, reviewNotes, now, id, req.auth!.companyId);

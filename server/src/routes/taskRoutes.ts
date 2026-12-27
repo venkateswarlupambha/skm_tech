@@ -200,7 +200,7 @@ export function createTaskRoutes(db: DB, config: AppConfig): Router {
       const attachmentPath = req.file ? getRelativeStoragePath(config.storageDir, req.file.path) : null;
       const attachmentName = req.file ? req.file.originalname : null;
 
-      const taskId = await withTransaction(db, async () => {
+      const taskId = await withTransaction(db, async (db) => {
         const r = await db
         .prepare(
             `INSERT INTO tasks (company_id, title, description, priority, status, due_date, reminder_at, department_id, attachment_path, attachment_name, created_by_user_id, created_at, updated_at)
@@ -416,7 +416,7 @@ export function createTaskRoutes(db: DB, config: AppConfig): Router {
         .parse(req.body);
 
       const now = nowIso();
-      await withTransaction(db, async () => {
+      await withTransaction(db, async (db) => {
         await db.prepare(
           `UPDATE tasks SET
             title = COALESCE(?, title),

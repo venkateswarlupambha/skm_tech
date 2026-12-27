@@ -26,7 +26,7 @@ const PAGE_TITLES: Array<[RegExp, string]> = [
   [/^\/people/, 'People'],
   [/^\/hiring/, 'Hiring'],
   [/^\/approvals/, 'Approvals'],
-  [/^\/import/, 'Import history'],
+  [/^\/import/, 'Import employees'],
   [/^\/attendance/, 'Attendance'],
   [/^\/calendar/, 'Calendar & rota'],
   [/^\/timesheets/, 'Timesheets'],
@@ -43,7 +43,7 @@ const PAGE_TITLES: Array<[RegExp, string]> = [
   [/^\/audit-logs/, 'Audit log'],
   [/^\/login-activity/, 'Login activity'],
   [/^\/settings/, 'Settings'],
-  [/^\/billing/, 'Company & billing'],
+  [/^\/(company\/)?billing/, 'Company & billing'],
   [/^\/help/, 'Help Centre'],
   [/^\/my\/security/, 'Account security'],
   [/^\/my\/?$/, 'My space'],
@@ -98,7 +98,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       items: [
         { to: '/people', label: 'Employees', icon: Users },
         { to: '/hiring', label: 'Hiring & onboarding', icon: UserPlus },
-        ...(isOwnerOrAdmin ? [{ to: '/import', label: 'Import history data', icon: FileUp }] : []),
+        ...(isOwnerOrAdmin ? [{ to: '/import', label: 'Import employees', icon: FileUp }] : []),
       ],
     });
     sections.push({

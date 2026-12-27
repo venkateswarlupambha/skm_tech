@@ -28,6 +28,7 @@ interface BillingData {
   employee_limit?: number | null;
   stripeConfigured?: boolean;
   demoMode?: boolean;
+  freeMode?: boolean;
   portalAvailable?: boolean;
   note?: string;
   warnings?: string[];
@@ -182,6 +183,84 @@ export function AdminBillingPage() {
 
   if (loading) return <LoadingSpinner label="Loading billing…" />;
 
+  const dataSections = (
+    <>
+      <section className="card p-6" aria-label="Export your data">
+        <h2 className="font-bold">Your data, always yours</h2>
+        <p className="text-sm text-slate-600 mt-1.5">
+          Download your company's employees, leave, documents list, payslips list and candidates as
+          a JSON file. Passwords and file contents are never included.
+        </p>
+        <button type="button" onClick={() => { window.location.href = '/api/company/export'; }} className="btn-secondary mt-4 w-full">
+          <Download className="w-4 h-4" /> Export company data
+        </button>
+      </section>
+
+      {isOwner && (
+        <section className="rounded-2xl border border-rose-200 bg-rose-50/50 p-6" aria-label="Deactivate company">
+          <h2 className="font-bold text-rose-900 flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4" /> Deactivate company
+          </h2>
+          <p className="text-sm text-rose-800/80 mt-1.5">
+            Everyone will be signed out and nobody will be able to sign in. Export your data first{billing?.freeMode ? '. ' : ', '}
+            {billing?.freeMode ? '' : 'and cancel your subscription in the billing portal. '}To confirm, type your company name exactly.
+          </p>
+          <label htmlFor="confirm-company" className="label mt-4 !text-rose-900">Company name</label>
+          <input
+            id="confirm-company"
+            value={confirmName}
+            onChange={(e) => setConfirmName(e.target.value)}
+            placeholder={companyName}
+            className="input"
+          />
+          <button
+            type="button"
+            disabled={deactivating || confirmName.trim() !== companyName}
+            onClick={deactivate}
+            className="mt-3 w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-[10px] bg-rose-600 text-white text-sm font-semibold hover:bg-rose-700 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+          >
+            {deactivating ? 'Deactivating…' : 'Deactivate company'}
+          </button>
+        </section>
+      )}
+    </>
+  );
+
+  if (billing?.freeMode) {
+    return (
+      <div>
+        <PageHeader title="Company" subtitle="Your company's plan and data." />
+        <AlertBanner type="error" message={error} onDismiss={() => setError(null)} />
+        <div className="grid lg:grid-cols-3 gap-4">
+          <section className="card p-6 lg:col-span-2" aria-label="Your plan">
+            <div className="flex items-center gap-3">
+              <span className="w-10 h-10 rounded-xl bg-emerald-50 flex items-center justify-center shrink-0"><CheckCircle2 className="w-5 h-5 text-emerald-600" /></span>
+              <div>
+                <h2 className="text-xl font-bold">Free plan</h2>
+                <p className="text-sm text-slate-500">{companyName}</p>
+              </div>
+            </div>
+            <p className="mt-4 text-[15px] text-slate-700 leading-relaxed">
+              Teamware is free right now. Every feature is included, with unlimited employees.
+              There is no card on file and nothing is charged.
+            </p>
+            <ul className="mt-5 grid sm:grid-cols-2 gap-x-6 gap-y-2.5 text-sm text-slate-700">
+              {['Unlimited employees', 'Hiring & onboarding', 'Approvals & reminders', 'Attendance, rota & timesheets', 'Leave & holidays', 'Documents & payslips', 'Reports & audit log', 'Historical CSV import'].map((f) => (
+                <li key={f} className="flex items-center gap-2"><CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />{f}</li>
+              ))}
+            </ul>
+            <p className="mt-5 text-sm text-slate-500">
+              <span className="font-semibold text-slate-700">{billing.employeeCount ?? 0}</span> employees in your company.
+            </p>
+          </section>
+          <div className="space-y-4">
+            {dataSections}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div>
       <PageHeader
@@ -205,11 +284,16 @@ export function AdminBillingPage() {
         </div>
       )}
 
-      {billing?.warnings && billing.warnings.some((w) => !(demoMode && /demo mode/i.test(w))) && status !== 'past_due' && (
-        <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3.5 text-sm text-amber-900 mb-4" role="status">
-          {billing.warnings.filter((w) => !(demoMode && /demo mode/i.test(w))).map((w) => <p key={w}>{w}</p>)}
-        </div>
-      )}
+      {/* Server warnings, minus ones a dedicated banner below already explains. */}
+      {(() => {
+        const cancelled = status === 'canceled' || status === 'cancelled';
+        const shown = (billing?.warnings ?? []).filter((w) => !(demoMode && /demo mode/i.test(w)) && !(cancelled && /^Subscription cancel/i.test(w)));
+        return shown.length > 0 && status !== 'past_due' ? (
+          <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3.5 text-sm text-amber-900 mb-4" role="status">
+            {shown.map((w) => <p key={w}>{w}</p>)}
+          </div>
+        ) : null;
+      })()}
       {status === 'past_due' && (
         <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3.5 text-sm text-amber-900 mb-4" role="alert">
           <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
@@ -415,44 +499,7 @@ export function AdminBillingPage() {
             </button>
           </section>
 
-          <section className="card p-6" aria-label="Export your data">
-            <h2 className="font-bold">Your data, always yours</h2>
-            <p className="text-sm text-slate-600 mt-1.5">
-              Download your company's employees, leave, documents list, payslips list and candidates as
-              a JSON file. Passwords and file contents are never included.
-            </p>
-            <button type="button" onClick={() => { window.location.href = '/api/company/export'; }} className="btn-secondary mt-4 w-full">
-              <Download className="w-4 h-4" /> Export company data
-            </button>
-          </section>
-
-          {isOwner && (
-            <section className="rounded-2xl border border-rose-200 bg-rose-50/50 p-6" aria-label="Deactivate company">
-              <h2 className="font-bold text-rose-900 flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4" /> Deactivate company
-              </h2>
-              <p className="text-sm text-rose-800/80 mt-1.5">
-                Everyone will be signed out and nobody will be able to sign in. Export your data first,
-                and cancel your subscription in the billing portal. To confirm, type your company name exactly.
-              </p>
-              <label htmlFor="confirm-company" className="label mt-4 !text-rose-900">Company name</label>
-              <input
-                id="confirm-company"
-                value={confirmName}
-                onChange={(e) => setConfirmName(e.target.value)}
-                placeholder={companyName}
-                className="input"
-              />
-              <button
-                type="button"
-                disabled={deactivating || confirmName.trim() !== companyName}
-                onClick={deactivate}
-                className="mt-3 w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-[10px] bg-rose-600 text-white text-sm font-semibold hover:bg-rose-700 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-              >
-                {deactivating ? 'Deactivating…' : 'Deactivate company'}
-              </button>
-            </section>
-          )}
+          {dataSections}
         </div>
       </div>
     </div>

@@ -26,6 +26,10 @@ export interface AppConfig {
   smtpPass?: string;
   mailFrom?: string;
   stripeSecretKey?: string;
+  /** Free mode: no Stripe key and BILLING_MODE is not 'demo'. Everything is
+      free and unlimited; billing screens are hidden. Adding STRIPE_SECRET_KEY
+      switches paid billing back on. */
+  freeMode?: boolean;
   stripeWebhookSecret?: string;
   /** Stripe Price IDs keyed `${plan}_${interval}`, from STRIPE_PRICE_* env vars. */
   stripePrices?: Record<string, string>;
@@ -90,6 +94,7 @@ export function loadConfig(): AppConfig {
     platformAdminEmails: (process.env.PLATFORM_ADMIN_EMAILS || '')
       .split(',').map((e) => e.trim().toLowerCase()).filter(Boolean),
     stripeSecretKey: process.env.STRIPE_SECRET_KEY || '',
+    freeMode: !process.env.STRIPE_SECRET_KEY && (process.env.BILLING_MODE || 'free') !== 'demo',
     stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET || '',
     stripePrices: {
       starter_monthly: process.env.STRIPE_PRICE_STARTER_MONTHLY || '',

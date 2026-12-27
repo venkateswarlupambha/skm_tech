@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Download, FileUp, Play, CheckCircle2, AlertTriangle } from 'lucide-react';
+import {
+  AlertTriangle, Check, CheckCircle2, ChevronDown, Download, FileSpreadsheet, RotateCcw, Upload, XCircle,
+} from 'lucide-react';
 import { apiFetch, formatUkDate } from '../../api/client';
-import { AlertBanner, EmptyState, PageHeader, StatusBadge } from '../../components/UI';
+import { AlertBanner, PageHeader } from '../../components/UI';
 
 interface PreviewRow {
   rowNumber: number; fullName: string; email: string; employeeCode: string; startDate: string;
@@ -21,194 +23,388 @@ const SAMPLE = `full_name,email,employee_code,department,job_title,employment_ty
 Jane Smith,jane.smith@example.co.uk,EMP-0101,Operations,Care Assistant,full_time,active,01/04/2023,
 Old Employee,old.employee@example.co.uk,EMP-0042,Engineering,Technician,full_time,terminated,15/01/2021,31/03/2024`;
 
+/** The three columns every row needs, explained in plain words. */
+const REQUIRED = [
+  { col: 'full_name', what: 'Their full name', example: 'Jane Smith' },
+  { col: 'email', what: 'Their email address', example: 'jane@company.co.uk' },
+  { col: 'start_date', what: 'The day they started', example: '01/04/2023' },
+];
+
+const OPTIONAL = [
+  { col: 'employee_code', what: 'Your staff number. Left blank, Teamware makes one.', example: 'EMP-0101' },
+  { col: 'phone', what: 'Phone number', example: '07123 456789' },
+  { col: 'department', what: 'Department name or code', example: 'Operations' },
+  { col: 'job_title', what: 'Job title', example: 'Care Assistant' },
+  { col: 'manager_email', what: 'Email of their manager, if already in Teamware', example: 'sam@company.co.uk' },
+  { col: 'employment_type', what: 'full_time, part_time, contract, intern or temporary', example: 'full_time' },
+  { col: 'employment_status', what: 'active for current staff, terminated for leavers', example: 'active' },
+  { col: 'end_date', what: 'Leaving date, for people who have left', example: '31/03/2024' },
+  { col: 'probation_end_date', what: 'When probation ends', example: '30/06/2023' },
+  { col: 'address', what: 'Home address (put it in quotes if it has commas)', example: '"1 High St, London"' },
+  { col: 'emergency_contact_name / _phone', what: 'Emergency contact', example: 'John Smith' },
+  { col: 'ni_number', what: 'National Insurance number', example: 'QQ123456C' },
+  { col: 'right_to_work_status', what: 'Right-to-work check result', example: 'Verified' },
+  { col: 'visa_type / visa_expiry_date', what: 'Visa details, for expiry reminders', example: '31/12/2027' },
+  { col: 'passport_expiry_date', what: 'Passport expiry, for reminders', example: '15/08/2030' },
+];
+
+type Step = 1 | 2 | 3 | 4;
+
+function Stepper({ step }: { step: Step }) {
+  const steps = ['Get your list ready', 'Upload it', 'Check it', 'Done'];
+  return (
+    <ol className="flex flex-wrap items-center gap-x-2 gap-y-2 mb-6" aria-label="Import steps">
+      {steps.map((label, i) => {
+        const n = (i + 1) as Step;
+        const done = n < step;
+        const current = n === step;
+        return (
+          <li key={label} className="flex items-center gap-2" aria-current={current ? 'step' : undefined}>
+            <span className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
+              done ? 'bg-emerald-600 text-white' : current ? 'bg-brand text-white' : 'bg-slate-200 text-slate-500'}`}>
+              {done ? <Check className="w-4 h-4" /> : n}
+            </span>
+            <span className={`text-sm ${current ? 'font-semibold text-slate-900' : 'text-slate-500'}`}>{label}</span>
+            {i < steps.length - 1 && <span className="w-6 sm:w-10 h-px bg-slate-300 mx-1" aria-hidden="true" />}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function countRows(text: string): number {
+  return Math.max(0, text.trim().split(/\r?\n/).filter((l) => l.trim()).length - 1);
+}
+
 export function AdminImportPage() {
   const navigate = useNavigate();
+  const fileInput = useRef<HTMLInputElement>(null);
   const [csvText, setCsvText] = useState('');
-  const [filename, setFilename] = useState('pasted.csv');
+  const [filename, setFilename] = useState('');
   const [preview, setPreview] = useState<Preview | null>(null);
   const [result, setResult] = useState<CommitResult | null>(null);
   const [createAccounts, setCreateAccounts] = useState(false);
   const [rejectOnAnyError, setRejectOnAnyError] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
+
+  const step: Step = result ? 4 : preview ? 3 : csvText.trim() ? 2 : 1;
+  const rows = countRows(csvText);
+
+  const reset = () => {
+    setCsvText(''); setFilename(''); setPreview(null); setResult(null); setError(null);
+    if (fileInput.current) fileInput.current.value = '';
+  };
+
+  const loadText = (text: string, name: string) => {
+    setCsvText(text); setFilename(name); setPreview(null); setResult(null); setError(null);
+  };
 
   const onFile = async (file: File | undefined) => {
     if (!file) return;
-    setFilename(file.name);
-    setCsvText(await file.text());
-    setPreview(null); setResult(null);
+    if (!/\.csv$/i.test(file.name) && file.type !== 'text/csv') {
+      setError('Please choose a .csv file. In Excel or Google Sheets, use File → Save as / Download → CSV.');
+      return;
+    }
+    loadText(await file.text(), file.name);
   };
 
-  const runPreview = async () => {
-    setBusy(true); setError(null); setSuccess(null); setResult(null);
+  const check = async () => {
+    setBusy(true); setError(null);
     try {
       const res = await apiFetch<{ preview: Preview }>('/api/imports/employees/preview', {
         method: 'POST', body: JSON.stringify({ csvText }),
       });
-      setPreview(res.preview);
       if (res.preview.missingHeaders.length) {
-        setError(`CSV is missing required column(s): ${res.preview.missingHeaders.join(', ')}. Download the template below.`);
-      } else {
-        setSuccess(`Dry-run complete: ${res.preview.validRows} valid row(s), ${res.preview.errorRows} row(s) with errors. Nothing has been imported yet.`);
+        setError(`Your file is missing these columns: ${res.preview.missingHeaders.join(', ')}. Download the template and copy your data into it.`);
+        return;
       }
-    } catch (err) { setError(err instanceof Error ? err.message : 'Preview failed'); }
-    finally { setBusy(false); }
+      setPreview(res.preview);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not check the file. Try again.');
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const commit = async () => {
+  const runImport = async () => {
     if (!preview) return;
-    const msg = rejectOnAnyError && preview.errorRows > 0
-      ? 'There are error rows and "stop on any error" is on — the import will be rejected.'
-      : `Import ${preview.validRows} employee(s) now? ${preview.errorRows} error row(s) will be skipped.`;
-    if (!window.confirm(msg)) return;
-    setBusy(true); setError(null); setSuccess(null);
+    setBusy(true); setError(null);
     try {
       const res = await apiFetch<CommitResult>('/api/imports/employees/commit', {
         method: 'POST',
-        body: JSON.stringify({ csvText, filename, createAccounts, rejectOnAnyError }),
+        body: JSON.stringify({ csvText, filename: filename || 'pasted.csv', createAccounts, rejectOnAnyError }),
       });
       setResult(res);
-      setSuccess(`Imported ${res.imported} employee(s). ${res.skipped} row(s) skipped.${res.createdAccounts ? ` ${res.createdAccounts} login account(s) created — send each person their invite link from their employee record.` : ''}`);
       setPreview(null);
-    } catch (err) { setError(err instanceof Error ? err.message : 'Import failed'); }
-    finally { setBusy(false); }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Import failed. Nothing was saved.');
+    } finally {
+      setBusy(false);
+    }
   };
 
+  const blockedByAllOrNothing = !!preview && rejectOnAnyError && preview.errorRows > 0;
+
   return (
-    <div>
+    <div className="max-w-5xl">
       <PageHeader
-        title="Import Historical Data"
-        subtitle="Bulk-import employees from CSV — including people who joined or left years ago. Always dry-run first."
-        actions={
-          <a href="/api/imports/employees/template" className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-300 text-xs font-semibold hover:bg-slate-50">
-            <Download className="w-4 h-4" /> Download CSV Template
-          </a>
-        }
+        title="Import employees"
+        subtitle="Add many people at once from a spreadsheet, including people who left years ago. Nothing is saved until you press Add."
       />
+      <Stepper step={step} />
       <AlertBanner type="error" message={error} onDismiss={() => setError(null)} />
-      <AlertBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <section className="lg:col-span-2 card p-4 shadow-xs" aria-label="CSV input">
-          <h2 className="text-sm font-semibold text-slate-900 mb-1">1. Paste or upload your CSV</h2>
-          <p className="text-xs text-slate-500 mb-3">
-            Required columns: <strong>full_name</strong>, <strong>email</strong>, <strong>start_date</strong>.
-            Dates can be UK format <strong>DD/MM/YYYY</strong> or YYYY-MM-DD — backdated years are fine.
-            Optional: employee_code, phone, department (name or code), job_title, manager_email,
-            employment_type, employment_status (active / terminated / archived…), end_date,
-            probation_end_date, address, emergency contact, NI number, right-to-work and visa/passport expiry.
-          </p>
-          <div className="flex flex-wrap items-center gap-2 mb-3">
-            <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold cursor-pointer">
-              <FileUp className="w-4 h-4" /> Choose CSV file
-              <input type="file" accept=".csv,text/csv" className="sr-only" onChange={(e) => onFile(e.target.files?.[0])} />
-            </label>
-            <span className="text-xs text-slate-500">{filename}</span>
-            <button type="button" onClick={() => { setCsvText(SAMPLE); setFilename('sample.csv'); setPreview(null); }}
-              className="text-xs font-medium text-brand hover:underline">
-              Load a sample to try it
-            </button>
-          </div>
-          <textarea
-            value={csvText}
-            onChange={(e) => { setCsvText(e.target.value); setPreview(null); setResult(null); }}
-            rows={12}
-            aria-label="CSV data"
-            placeholder={'full_name,email,start_date\nJane Smith,jane@example.co.uk,01/04/2023'}
-            className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-mono bg-white"
-          />
-          <div className="flex flex-wrap gap-4 mt-3 text-xs text-slate-600">
-            <label className="flex items-center gap-2">
-              <input type="checkbox" checked={createAccounts} onChange={(e) => setCreateAccounts(e.target.checked)} />
-              Also create login accounts for active staff (they set their own password via invite link)
-            </label>
-            <label className="flex items-center gap-2">
-              <input type="checkbox" checked={rejectOnAnyError} onChange={(e) => setRejectOnAnyError(e.target.checked)} />
-              Stop the whole import if any row has an error
-            </label>
-          </div>
-          <div className="flex flex-wrap gap-2 mt-4">
-            <button type="button" onClick={runPreview} disabled={busy || !csvText.trim()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-white border border-slate-300 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50">
-              <Play className="w-4 h-4" /> {busy ? 'Checking…' : '2. Dry-Run Preview'}
-            </button>
-            <button type="button" onClick={commit} disabled={busy || !preview || preview.validRows === 0}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg btn-brand text-sm font-semibold disabled:opacity-50">
-              <CheckCircle2 className="w-4 h-4" /> 3. Import {preview ? `${preview.validRows} Valid Row(s)` : ''}
-            </button>
-          </div>
-        </section>
-
-        <aside className="card p-4 shadow-xs h-fit" aria-label="How it works">
-          <h2 className="text-sm font-semibold text-slate-900 mb-2">How it works</h2>
-          <ol className="list-decimal ml-4 space-y-2 text-xs text-slate-600">
-            <li><strong>Dry-run first.</strong> Every row is checked — duplicates, bad dates, unknown departments — and nothing is saved.</li>
-            <li><strong>Fix or skip.</strong> Import valid rows only, or stop on any error.</li>
-            <li><strong>History is preserved.</strong> Each person gets a backdated “hired” record (and “terminated” for leavers), so timelines and year folders line up.</li>
-            <li><strong>No passwords in files.</strong> Login accounts, if created, are activated by a secure invite link.</li>
-            <li>Documents and payslips for past years can then be uploaded into Employee → Year → Type folders.</li>
-          </ol>
-        </aside>
-      </div>
-
-      {preview && (
-        <section className="mt-6 card shadow-xs overflow-hidden" aria-label="Import preview">
-          <div className="px-4 py-3 border-b border-slate-100 flex flex-wrap items-center gap-3">
-            <h2 className="text-sm font-semibold text-slate-900">Dry-run report</h2>
-            <span className="text-xs text-slate-500">{preview.totalRows} row(s) • {preview.validRows} valid • {preview.errorRows} with errors</span>
-            {preview.unknownHeaders.length > 0 && (
-              <span className="inline-flex items-center gap-1 text-xs text-amber-700">
-                <AlertTriangle className="w-3.5 h-3.5" /> Ignored column(s): {preview.unknownHeaders.join(', ')}
-              </span>
-            )}
-          </div>
-          <div className="overflow-x-auto max-h-[28rem] overflow-y-auto">
-            <table className="w-full text-xs text-left">
-              <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase sticky top-0">
-                <tr><th className="px-4 py-2.5">Row</th><th className="px-4 py-2.5">Employee</th><th className="px-4 py-2.5">Start</th><th className="px-4 py-2.5">Result</th><th className="px-4 py-2.5">Errors / Warnings</th></tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {preview.rows.map((r) => (
-                  <tr key={r.rowNumber} className={r.status === 'error' ? 'bg-rose-50/50' : ''}>
-                    <td className="px-4 py-2.5 text-slate-400">{r.rowNumber}</td>
-                    <td className="px-4 py-2.5">
-                      <div className="font-semibold text-slate-900">{r.fullName || '—'}{r.employeeCode ? ` (${r.employeeCode})` : ''}</div>
-                      <div className="text-slate-500">{r.email}</div>
-                    </td>
-                    <td className="px-4 py-2.5 whitespace-nowrap">{r.startDate ? formatUkDate(r.startDate) : '—'}</td>
-                    <td className="px-4 py-2.5"><StatusBadge status={r.status === 'valid' ? 'approved' : 'rejected'} label={r.status} /></td>
-                    <td className="px-4 py-2.5">
-                      {r.errors.map((e) => <div key={e} className="text-rose-700">{e}</div>)}
-                      {r.warnings.map((w) => <div key={w} className="text-amber-700">{w}</div>)}
-                      {r.errors.length === 0 && r.warnings.length === 0 && <span className="text-slate-400">Ready to import</span>}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      )}
-
+      {/* Step 4: done */}
       {result && (
-        <section className="mt-6 bg-white rounded-xl border border-emerald-200 shadow-xs p-4" aria-label="Import result">
-          <h2 className="text-sm font-semibold text-slate-900 mb-2 flex items-center gap-1.5">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600" /> Imported {result.imported} employee(s)
-          </h2>
-          {result.employees.length === 0 ? <EmptyState title="Nothing was imported" /> : (
-            <ul className="divide-y divide-slate-100">
+        <section className="card p-6" aria-label="Import result">
+          <div className="flex items-start gap-3">
+            <CheckCircle2 className="w-7 h-7 text-emerald-600 shrink-0" />
+            <div>
+              <h2 className="text-lg font-bold text-slate-900">
+                {result.imported} {result.imported === 1 ? 'person' : 'people'} added
+              </h2>
+              <p className="text-sm text-slate-600 mt-1">
+                {result.skipped > 0 && <>{result.skipped} row{result.skipped === 1 ? ' was' : 's were'} skipped because of problems. </>}
+                {result.createdAccounts > 0
+                  ? <>{result.createdAccounts} login{result.createdAccounts === 1 ? '' : 's'} created. Open each person’s record to send them their invite link.</>
+                  : 'They can now be found under Employees.'}
+              </p>
+            </div>
+          </div>
+          {result.employees.length > 0 && (
+            <ul className="mt-5 divide-y divide-slate-100 border-t border-slate-100">
               {result.employees.map((e) => (
-                <li key={e.id} className="py-2 flex flex-wrap items-center justify-between gap-2 text-sm">
-                  <span><strong>{e.fullName}</strong> ({e.employeeCode}) • {e.email}{e.username ? ` • username: ${e.username}` : ''}</span>
-                  <button type="button" onClick={() => navigate(`/people/${e.id}`)} className="text-xs font-semibold text-brand hover:underline">
+                <li key={e.id} className="py-3 flex flex-wrap items-center justify-between gap-2 text-sm">
+                  <span><strong>{e.fullName}</strong> <span className="text-slate-500">· {e.employeeCode} · {e.email}</span></span>
+                  <button type="button" onClick={() => navigate(`/people/${e.id}`)} className="text-sm font-semibold text-brand hover:underline">
                     Open record
                   </button>
                 </li>
               ))}
             </ul>
           )}
+          <div className="mt-5 flex flex-wrap gap-2">
+            <button type="button" onClick={() => navigate('/people')} className="btn-primary">Go to Employees</button>
+            <button type="button" onClick={reset} className="btn-secondary"><RotateCcw className="w-4 h-4" /> Import another file</button>
+          </div>
         </section>
+      )}
+
+      {/* Step 3: check results */}
+      {preview && (
+        <section className="card p-6" aria-label="Check results">
+          <h2 className="text-lg font-bold text-slate-900">Here’s what we found in {filename || 'your list'}</h2>
+          <div className="mt-4 grid sm:grid-cols-2 gap-3">
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+              <p className="text-3xl font-bold text-emerald-700">{preview.validRows}</p>
+              <p className="text-sm text-emerald-800">{preview.validRows === 1 ? 'person is' : 'people are'} ready to add</p>
+            </div>
+            <div className={`rounded-xl border p-4 ${preview.errorRows ? 'border-rose-200 bg-rose-50' : 'border-slate-200 bg-slate-50'}`}>
+              <p className={`text-3xl font-bold ${preview.errorRows ? 'text-rose-700' : 'text-slate-400'}`}>{preview.errorRows}</p>
+              <p className={`text-sm ${preview.errorRows ? 'text-rose-800' : 'text-slate-500'}`}>
+                {preview.errorRows === 1 ? 'row needs' : 'rows need'} fixing{preview.errorRows ? ' — these will be skipped' : ''}
+              </p>
+            </div>
+          </div>
+          {preview.unknownHeaders.length > 0 && (
+            <p className="mt-3 text-sm text-amber-800 flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+              These columns aren’t recognised and will be ignored: {preview.unknownHeaders.join(', ')}.
+            </p>
+          )}
+
+          <div className="mt-5 border border-slate-200 rounded-xl overflow-hidden">
+            <div className="overflow-x-auto max-h-[26rem] overflow-y-auto">
+              <table className="w-full text-sm text-left">
+                <thead className="bg-slate-50 text-slate-500 sticky top-0">
+                  <tr>
+                    <th className="px-4 py-2.5 font-medium">Row</th>
+                    <th className="px-4 py-2.5 font-medium">Person</th>
+                    <th className="px-4 py-2.5 font-medium">Started</th>
+                    <th className="px-4 py-2.5 font-medium">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {preview.rows.map((r) => (
+                    <tr key={r.rowNumber} className={r.status === 'error' ? 'bg-rose-50/60' : ''}>
+                      <td className="px-4 py-3 text-slate-400 align-top">{r.rowNumber}</td>
+                      <td className="px-4 py-3 align-top">
+                        <div className="font-semibold text-slate-900">{r.fullName || '—'}</div>
+                        <div className="text-slate-500 text-xs">{r.email}{r.employeeCode ? ` · ${r.employeeCode}` : ''}</div>
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap align-top">{r.startDate ? formatUkDate(r.startDate) : '—'}</td>
+                      <td className="px-4 py-3 align-top">
+                        {r.status === 'valid'
+                          ? <span className="inline-flex items-center gap-1.5 text-emerald-700 font-medium"><CheckCircle2 className="w-4 h-4" /> Ready</span>
+                          : <span className="inline-flex items-center gap-1.5 text-rose-700 font-medium"><XCircle className="w-4 h-4" /> Needs fixing</span>}
+                        {r.errors.map((e) => <div key={e} className="text-rose-700 text-xs mt-1">{e}</div>)}
+                        {r.warnings.map((w) => <div key={w} className="text-amber-700 text-xs mt-1">{w}</div>)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {preview.errorRows > 0 && (
+            <p className="mt-3 text-sm text-slate-600">
+              To include the rows that need fixing, correct them in your spreadsheet, save it as CSV again and upload it.
+            </p>
+          )}
+
+          {blockedByAllOrNothing && (
+            <p className="mt-3 text-sm text-rose-700 flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+              You chose “all or nothing”, so nobody can be added until every row is fixed.
+            </p>
+          )}
+
+          <div className="mt-5 flex flex-wrap gap-2">
+            <button type="button" onClick={runImport} disabled={busy || preview.validRows === 0 || blockedByAllOrNothing} className="btn-primary !px-5">
+              <CheckCircle2 className="w-4 h-4" />
+              {busy ? 'Adding…' : `Add ${preview.validRows} ${preview.validRows === 1 ? 'person' : 'people'}`}
+            </button>
+            <button type="button" onClick={() => setPreview(null)} disabled={busy} className="btn-secondary">Back</button>
+            <button type="button" onClick={reset} disabled={busy} className="btn-secondary"><RotateCcw className="w-4 h-4" /> Start again</button>
+          </div>
+        </section>
+      )}
+
+      {/* Steps 1 & 2 */}
+      {!preview && !result && (
+        <div className="space-y-5">
+          <section className="card p-6" aria-label="Step 1: get your list ready">
+            <h2 className="text-lg font-bold text-slate-900">1. Get your list ready</h2>
+            <p className="text-sm text-slate-600 mt-1">
+              Download the template, open it in Excel or Google Sheets, and put one person on each row.
+              Then save it as a <strong>.csv</strong> file.
+            </p>
+            <a href="/api/imports/employees/template" className="btn-primary mt-4">
+              <Download className="w-4 h-4" /> Download template
+            </a>
+
+            <h3 className="text-sm font-semibold text-slate-900 mt-6">Only 3 columns are required</h3>
+            <div className="mt-2 border border-slate-200 rounded-xl overflow-hidden">
+              <table className="w-full text-sm">
+                <thead className="bg-slate-50 text-slate-500 text-left">
+                  <tr><th className="px-4 py-2 font-medium">Column</th><th className="px-4 py-2 font-medium">What to put</th><th className="px-4 py-2 font-medium hidden sm:table-cell">Example</th></tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {REQUIRED.map((r) => (
+                    <tr key={r.col}>
+                      <td className="px-4 py-2.5 font-mono text-xs font-semibold text-slate-900">{r.col}</td>
+                      <td className="px-4 py-2.5 text-slate-700">{r.what}</td>
+                      <td className="px-4 py-2.5 text-slate-500 hidden sm:table-cell">{r.example}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="text-sm text-slate-600 mt-3">
+              Dates can be written as <strong>DD/MM/YYYY</strong> (for example 01/04/2023). Old dates are fine.
+            </p>
+
+            <details className="group mt-4">
+              <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden text-sm font-semibold text-brand inline-flex items-center gap-1">
+                <ChevronDown className="w-4 h-4 transition-transform group-open:rotate-180" /> More columns you can add (optional)
+              </summary>
+              <div className="mt-3 border border-slate-200 rounded-xl overflow-hidden">
+                <table className="w-full text-sm">
+                  <tbody className="divide-y divide-slate-100">
+                    {OPTIONAL.map((r) => (
+                      <tr key={r.col}>
+                        <td className="px-4 py-2.5 font-mono text-xs text-slate-900 align-top whitespace-nowrap">{r.col}</td>
+                        <td className="px-4 py-2.5 text-slate-700">{r.what}</td>
+                        <td className="px-4 py-2.5 text-slate-500 hidden sm:table-cell whitespace-nowrap">{r.example}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="text-sm text-slate-600 mt-3">
+                For people who have left, fill in <span className="font-mono text-xs">end_date</span>; they are added as leavers
+                with their history in the right years, and they don’t get a login.
+              </p>
+            </details>
+          </section>
+
+          <section className="card p-6" aria-label="Step 2: upload your list">
+            <h2 className="text-lg font-bold text-slate-900">2. Upload your list</h2>
+
+            {!csvText.trim() ? (
+              <div
+                onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+                onDragLeave={() => setDragging(false)}
+                onDrop={(e) => { e.preventDefault(); setDragging(false); void onFile(e.dataTransfer.files?.[0]); }}
+                className={`mt-4 rounded-xl border-2 border-dashed p-8 text-center transition-colors ${dragging ? 'border-brand bg-indigo-50' : 'border-slate-300 bg-slate-50'}`}
+              >
+                <Upload className="w-8 h-8 text-slate-400 mx-auto" aria-hidden="true" />
+                <p className="mt-3 text-sm text-slate-700">Drag your CSV file here, or</p>
+                <label className="btn-secondary mt-3 cursor-pointer">
+                  Choose file
+                  <input ref={fileInput} type="file" accept=".csv,text/csv" className="sr-only" onChange={(e) => onFile(e.target.files?.[0])} />
+                </label>
+                <p className="mt-4 text-sm">
+                  <button type="button" onClick={() => loadText(SAMPLE, 'example.csv')} className="font-semibold text-brand hover:underline">
+                    Or try it with example data
+                  </button>
+                </p>
+              </div>
+            ) : (
+              <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                <FileSpreadsheet className="w-8 h-8 text-emerald-600 shrink-0" aria-hidden="true" />
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold text-slate-900 truncate">{filename || 'Pasted list'}</p>
+                  <p className="text-sm text-slate-500">{rows} {rows === 1 ? 'person' : 'people'} found</p>
+                </div>
+                <button type="button" onClick={reset} className="btn-secondary">Choose a different file</button>
+              </div>
+            )}
+
+            <details className="group mt-4">
+              <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden text-sm text-slate-600 inline-flex items-center gap-1">
+                <ChevronDown className="w-4 h-4 transition-transform group-open:rotate-180" /> Paste the data instead
+              </summary>
+              <textarea
+                value={csvText}
+                onChange={(e) => loadText(e.target.value, filename || 'pasted.csv')}
+                rows={8}
+                aria-label="CSV data"
+                placeholder={'full_name,email,start_date\nJane Smith,jane@company.co.uk,01/04/2023'}
+                className="mt-2 w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-mono bg-white"
+              />
+            </details>
+
+            <fieldset className="mt-5 space-y-3">
+              <legend className="text-sm font-semibold text-slate-900 mb-1">Options</legend>
+              <label className="flex items-start gap-3 text-sm cursor-pointer">
+                <input type="checkbox" className="mt-1" checked={createAccounts} onChange={(e) => setCreateAccounts(e.target.checked)} />
+                <span>
+                  <span className="font-medium text-slate-900">Create logins for current staff</span>
+                  <span className="block text-slate-500">Afterwards, send each person their invite link from their record. They choose their own password. Leavers never get a login.</span>
+                </span>
+              </label>
+              <label className="flex items-start gap-3 text-sm cursor-pointer">
+                <input type="checkbox" className="mt-1" checked={rejectOnAnyError} onChange={(e) => setRejectOnAnyError(e.target.checked)} />
+                <span>
+                  <span className="font-medium text-slate-900">All or nothing</span>
+                  <span className="block text-slate-500">If any row has a problem, add nobody. Leave this off to add the good rows and skip the rest.</span>
+                </span>
+              </label>
+            </fieldset>
+
+            <div className="mt-6 flex flex-wrap items-center gap-3">
+              <button type="button" onClick={check} disabled={busy || !csvText.trim()} className="btn-primary !px-5">
+                {busy ? 'Checking…' : 'Check my list'}
+              </button>
+              <span className="text-sm text-slate-500">Nothing is saved yet. You’ll see the results first.</span>
+            </div>
+          </section>
+        </div>
       )}
     </div>
   );

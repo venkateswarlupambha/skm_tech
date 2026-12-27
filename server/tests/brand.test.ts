@@ -37,7 +37,7 @@ describe('Landing demo player', () => {
     const root = path.resolve(process.cwd());
     const landing = fs.readFileSync(path.join(root, 'client/src/pages/LandingPage.tsx'), 'utf8');
     const player = fs.readFileSync(path.join(root, 'client/src/components/DemoPlayer.tsx'), 'utf8');
-    expect(landing).toContain('See Teamware in action');
+    expect(landing).toContain('See it working in 20 seconds');
     expect(landing).toContain('Watch the 20-second demo');
     expect(landing).toContain('href="#demo"');
     for (const title of [
@@ -63,12 +63,12 @@ describe('Landing trust redesign', () => {
     const root = path.resolve(process.cwd());
     const landing = fs.readFileSync(path.join(root, 'client/src/pages/LandingPage.tsx'), 'utf8');
     for (const text of [
-      'Built for UK companies',
-      'Visa & passport expiry alerts',
+      'Built for UK employers',
+      'Visa and passport expiry alerts',
       'row-level security',
       'Two-factor authentication',
       'Questions, answered honestly',
-      'does not calculate payroll',
+      'Calculate payroll',
       'No card required',
       'Cancel any time',
     ]) {

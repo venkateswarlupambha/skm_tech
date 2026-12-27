@@ -27,10 +27,13 @@ import { createHiringRoutes } from './routes/hiringRoutes.js';
 import { createImportRoutes } from './routes/importRoutes.js';
 import { createCompanyRoutes } from './routes/companyRoutes.js';
 import { createBillingRoutes } from './routes/billingRoutes.js';
+import { setFreeMode } from './services/companyService.js';
+import { freeMode } from './services/billingService.js';
 import { createPlatformSupportRoutes } from './routes/platformSupportRoutes.js';
 
 export function createApp(db: DB, config: AppConfig) {
   const app = express();
+  setFreeMode(freeMode(config));
 
   app.disable('x-powered-by');
   app.use(

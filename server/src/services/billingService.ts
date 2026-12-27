@@ -12,6 +12,9 @@ import {
 } from '../config/plans.js';
 import { countEmployees, getCompanyById, trialExpired, type CompanyRow } from './companyService.js';
 import { runWithRlsBypass, runWithTenant } from '../db/tenantContext.js';
+import { HttpError } from '../middleware/errorHandler.js';
+
+const FREE_MODE_MESSAGE = 'Teamware is free right now, so there is nothing to pay. Every feature is already included.';
 
 /**
  * Stripe Billing (Phase 3). Implemented directly against the Stripe REST API
@@ -29,8 +32,12 @@ import { runWithRlsBypass, runWithTenant } from '../db/tenantContext.js';
 export function stripeConfigured(config: AppConfig): boolean {
   return Boolean(config.stripeSecretKey);
 }
+/** Free mode: no Stripe and not explicitly in demo mode — no charges, no limits. */
+export function freeMode(config: AppConfig): boolean {
+  return !stripeConfigured(config) && config.freeMode === true;
+}
 export function demoMode(config: AppConfig): boolean {
-  return !stripeConfigured(config);
+  return !stripeConfigured(config) && !freeMode(config);
 }
 
 export function priceIdFor(config: AppConfig, plan: CompanyPlan, interval: BillingInterval): string {
@@ -115,6 +122,7 @@ export async function createCheckout(
   plan: CompanyPlan,
   interval: BillingInterval
 ): Promise<CheckoutResult> {
+  if (freeMode(config)) throw new HttpError(400, FREE_MODE_MESSAGE);
   const seats = Math.max(1, await countEmployees(db, company.id));
   if (demoMode(config)) {
     const sessionId = `demo_${crypto.randomBytes(16).toString('hex')}`;
@@ -190,6 +198,7 @@ export async function createPortal(
   config: AppConfig,
   company: CompanyRow
 ): Promise<{ url: string; demoMode: boolean; note?: string }> {
+  if (freeMode(config)) throw new HttpError(400, FREE_MODE_MESSAGE);
   if (demoMode(config)) {
     return {
       url: `${appUrl(config)}/api/company/billing/demo-portal`,
@@ -286,6 +295,22 @@ export async function listInvoices(db: DB, companyId: number) {
 
 export async function billingSummary(db: DB, config: AppConfig, company: CompanyRow) {
   const employeeCount = await countEmployees(db, company.id);
+  if (freeMode(config)) {
+    return {
+      freeMode: true,
+      plan: company.plan,
+      subscriptionStatus: 'free',
+      employeeCount,
+      employeeLimit: null,
+      stripeConfigured: false,
+      demoMode: false,
+      portalAvailable: false,
+      plans: publicPlans(),
+      invoices: [],
+      warnings: [] as string[],
+      note: 'Teamware is free right now: every feature, unlimited employees, no card and no charges.',
+    };
+  }
   const expired = trialExpired(company);
   const warnings: string[] = [];
   if (company.subscription_status === 'past_due') {
@@ -307,6 +332,7 @@ export async function billingSummary(db: DB, config: AppConfig, company: Company
     employeeCount,
     employeeLimit: company.employee_limit,
     seats: company.seats,
+    freeMode: false,
     stripeConfigured: stripeConfigured(config),
     demoMode: demoMode(config),
     portalAvailable: demoMode(config) || Boolean(company.stripe_customer_id),

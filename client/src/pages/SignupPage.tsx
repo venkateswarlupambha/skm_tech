@@ -5,10 +5,12 @@ import { useAuth } from '../context/AuthContext';
 import { AlertBanner } from '../components/UI';
 import { TeamwareLogo } from '../components/TeamwareLogo';
 import { TRIAL_DAYS } from '../config/plans';
+import { useFreeMode } from '../hooks/useFreeMode';
 
 export function SignupPage() {
   const { signup } = useAuth();
   const navigate = useNavigate();
+  const free = useFreeMode();
   const [companyName, setCompanyName] = useState('');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -63,12 +65,12 @@ export function SignupPage() {
                 ))}
               </ul>
             </div>
-            <p className="relative text-xs text-slate-400">{TRIAL_DAYS}-day free trial on the Growth plan, no card required. Choose a plan later in Company &amp; billing.</p>
+            <p className="relative text-xs text-slate-400">{free ? 'Free to use, with every feature and unlimited employees. No card required.' : <>{TRIAL_DAYS}-day free trial on the Growth plan, no card required. Choose a plan later in Company &amp; billing.</>}</p>
           </div>
 
           <div className="p-6 sm:p-10">
             <h2 className="text-2xl font-bold tracking-tight text-slate-900">Create your company</h2>
-            <p className="text-sm text-slate-500 mt-1">Takes about a minute. Your {TRIAL_DAYS}-day free trial starts straight away — no card required.</p>
+            <p className="text-sm text-slate-500 mt-1">Takes about a minute. {free ? 'Teamware is free — no card required.' : <>Your {TRIAL_DAYS}-day free trial starts straight away — no card required.</>}</p>
 
             <div className="mt-6">
               <AlertBanner type="error" message={error} onDismiss={() => setError(null)} />
@@ -118,7 +120,7 @@ export function SignupPage() {
                 <p className="text-xs text-slate-500 mt-1.5">At least 10 characters including a letter and a number. You'll use this email and password to sign in.</p>
               </div>
               <button type="submit" disabled={submitting} className="btn-primary w-full !py-3 !text-[15px]">
-                {submitting ? 'Creating your company…' : `Create company & start free trial`}
+                {submitting ? 'Creating your company…' : free ? 'Create my company' : 'Create company & start free trial'}
               </button>
             </form>
           </div>

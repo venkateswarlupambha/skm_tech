@@ -2,7 +2,7 @@ import { Router, type Request } from 'express';
 import { DB } from '../db/database.js';
 import { AppConfig } from '../config/env.js';
 import { TRIAL_DAYS, publicPlans } from '../config/plans.js';
-import { demoMode, handleStripeEvent, verifyStripeSignature } from '../services/billingService.js';
+import { demoMode, freeMode, handleStripeEvent, verifyStripeSignature } from '../services/billingService.js';
 
 /**
  * Public pricing + Stripe webhook. The webhook route MUST receive the raw
@@ -20,6 +20,7 @@ export function createBillingRoutes(db: DB, config: AppConfig): Router {
   router.get('/plans', (_req, res) => {
     res.json({
       currency: 'GBP',
+      freeMode: freeMode(config),
       trialDays: TRIAL_DAYS,
       trialNote: `${TRIAL_DAYS}-day free trial, no card required. Prices are per employee per month; annual billing is charged once a year, monthly billing is +20%.`,
       plans: publicPlans(),

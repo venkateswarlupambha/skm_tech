@@ -95,9 +95,18 @@ export function trialExpired(company: Pick<CompanyRow, 'subscription_status' | '
  * - canceled / incomplete / expired trial: adding employees is blocked
  *   (read-only-ish); logins and existing data are untouched.
  */
+/** Set once at app start: in free mode there are no seat caps or trial limits. */
+let freeModeActive = false;
+export function setFreeMode(on: boolean): void {
+  freeModeActive = on;
+}
+
 export async function checkEmployeeCapacity(db: DB, companyId: number, adding = 1): Promise<CapacityCheck> {
   const company = await getCompanyById(db, companyId);
   const current = await countEmployees(db, companyId);
+  if (freeModeActive) {
+    return { current, limit: null, plan: company?.plan ?? 'starter', subscriptionStatus: 'free', ok: true };
+  }
   const limit = company?.employee_limit ?? null;
   const subscriptionStatus = company?.subscription_status ?? 'none';
   const base = { current, limit, plan: company?.plan ?? 'starter', subscriptionStatus };

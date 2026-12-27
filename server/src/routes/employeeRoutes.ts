@@ -600,7 +600,7 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
         return;
       }
 
-      const employeeId = await withTransaction(db, async () => {
+      const employeeId = await withTransaction(db, async (db) => {
         let userId: number | null = null;
         if (data.createAccount && data.username && data.password) {
           const role = await db.prepare(`SELECT id FROM roles WHERE name = ?`).get(data.roleName) as
@@ -746,7 +746,7 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
       }
 
       const now = nowIso();
-      await withTransaction(db, async () => {
+      await withTransaction(db, async (db) => {
         await db.prepare(
           `UPDATE employees SET
             employee_code = COALESCE(?, employee_code),
@@ -880,7 +880,7 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
       };
 
       const mapped = statusMap[action];
-      await withTransaction(db, async () => {
+      await withTransaction(db, async (db) => {
         if (action === 'terminate') {
           await db.prepare(
             `UPDATE employees SET employment_status = ?, end_date = ?, updated_at = ? WHERE id = ? AND company_id = ?`
@@ -1267,7 +1267,7 @@ export function createEmployeeRoutes(db: DB, config: AppConfig): Router {
         return;
       }
 
-      await withTransaction(db, async () => {
+      await withTransaction(db, async (db) => {
         await recordAudit(db, {
           actorUserId: req.auth!.userId,
           action: 'EMPLOYEE_PERMANENTLY_DELETED',

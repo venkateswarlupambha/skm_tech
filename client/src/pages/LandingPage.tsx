@@ -13,6 +13,7 @@ import { apiFetch } from '../api/client';
 import { LEGAL, PRODUCT_NAME } from '../config/brand';
 import { TeamwareLogo } from '../components/TeamwareLogo';
 import { DemoPlayer } from '../components/DemoPlayer';
+import { useFreeMode } from '../hooks/useFreeMode';
 
 /*
  * Public landing page.
@@ -55,6 +56,20 @@ const DOESNT = [
   'Delete your records when you cancel, unless you ask',
 ];
 
+const DOESNT_FREE = [
+  'Ask for a card — Teamware is free right now',
+  'Charge you anything unless the owner chooses a paid plan',
+  'Calculate payroll — you keep your payroll process',
+  'Make staff share logins — everyone sets their own password',
+  'Delete your records unless you ask',
+];
+
+const FREE_INCLUDES = [
+  'Unlimited employees', 'Hiring & onboarding', 'Approvals & reminders', 'Attendance, rota & timesheets',
+  'Leave & UK bank holidays', 'Documents & payslips', 'Reports & audit log', 'Historical CSV import',
+  'Two-factor sign-in', 'Your logo and colours',
+];
+
 type Access = 'yes' | 'no' | 'team';
 const ACCESS: { role: string; own: Access; team: Access; all: Access }[] = [
   { role: 'Employee', own: 'yes', team: 'no', all: 'no' },
@@ -68,7 +83,7 @@ const UK_POINTS = [
   { icon: FileCheck2, title: 'Right-to-work checks on file', text: 'Record each check against the employee, with the documents beside their contract.' },
   { icon: AlertTriangle, title: 'Visa and passport expiry alerts', text: 'Expiring visas, passports and probation dates show on the dashboard well before the date.' },
   { icon: Receipt, title: 'Payslips without the email trail', text: 'Upload payslips; employees view them in their own space. Your payroll process stays as it is.' },
-  { icon: Landmark, title: 'Pounds and UK date formats', text: 'Priced in GBP and written the UK way, from dates to leave conventions.' },
+  { icon: Landmark, title: 'Pounds and UK date formats', text: 'Pounds, UK date formats and UK leave conventions throughout the app.' },
   { icon: ShieldCheck, title: 'GDPR-minded by design', text: 'Role-based access throughout: people see only what their role needs.' },
 ];
 
@@ -77,6 +92,10 @@ const SECURITY_POINTS = [
   { icon: ScrollText, title: 'Audit log', text: 'Approvals, document access, support replies and sign-ins are recorded.' },
   { icon: Lock, title: 'Private, expiring invites', text: 'Employees get their own email link and set their own password.' },
   { icon: Download, title: 'Your data is yours', text: 'Export company data any time. No lock-in.' },
+];
+
+const FREE_FAQS_TOP = [
+  { q: 'Is Teamware really free?', a: 'Yes. Right now every feature is free, with unlimited employees and no card. Nothing is ever charged unless the company owner chooses a paid plan.' },
 ];
 
 const FAQS = [
@@ -193,6 +212,9 @@ export function LandingPage() {
   const location = useLocation();
   const [interval, setBillingInterval] = useState<'annual' | 'monthly'>('annual');
   const [plans, setPlans] = useState<PlanInfo[]>(PLANS);
+  const free = useFreeMode();
+  const faqs = free ? [...FREE_FAQS_TOP, ...FAQS.slice(3)] : FAQS;
+  const ctaLabel = free ? 'Create your free account' : `Start ${TRIAL_DAYS}-day free trial`;
 
   useEffect(() => {
     apiFetch<{ plans?: PlanInfo[] }>('/api/billing/plans')
@@ -221,7 +243,7 @@ export function LandingPage() {
               <a key={href} href={href} className="hidden md:inline text-[15px] font-medium text-slate-300 hover:text-white px-3 py-2 rounded-md">{label}</a>
             ))}
             <Link to="/login" className={`${darkGhostBtn} !py-2 !px-3 sm:!px-4`}>Sign in</Link>
-            <Link to="/signup" className={`${lightBtn} !py-2 !px-3 sm:!px-4`}>Start free trial</Link>
+            <Link to="/signup" className={`${lightBtn} !py-2 !px-3 sm:!px-4`}>{free ? 'Get started free' : 'Start free trial'}</Link>
           </nav>
         </div>
       </header>
@@ -254,13 +276,13 @@ export function LandingPage() {
               </p>
               <div className="mt-9 flex flex-col sm:flex-row gap-3">
                 <Link to="/signup" className={`${lightBtn} !px-6 !py-3 !text-base`}>
-                  Start {TRIAL_DAYS}-day free trial <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                  {ctaLabel} <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </Link>
                 <a href="#demo" className={`${darkGhostBtn} !px-6 !py-3 !text-base`}>
                   <Play className="w-4 h-4" aria-hidden="true" /> Watch the 20-second demo
                 </a>
               </div>
-              <p className="mt-4 text-[15px] text-slate-400">No card needed to start. Cancel any time.</p>
+              <p className="mt-4 text-[15px] text-slate-400">{free ? 'Free to use. No card needed.' : 'No card needed to start. Cancel any time.'}</p>
             </div>
             <RecordCard />
           </div>
@@ -293,7 +315,7 @@ export function LandingPage() {
             <div className="p-6 sm:p-8 border-t md:border-t-0 md:border-l border-[#dfe4ec] bg-[#fafbfc]">
               <h3 className="text-lg font-semibold flex items-center gap-2.5"><span className="w-7 h-7 rounded-full bg-slate-200 flex items-center justify-center"><X className="w-4 h-4 text-slate-600" aria-hidden="true" /></span>Teamware doesn’t</h3>
               <ul className="mt-5 space-y-3.5 text-[16px] text-slate-700">
-                {DOESNT.map((d) => <li key={d} className="flex gap-3"><X className="w-4 h-4 text-slate-400 mt-1 shrink-0" aria-hidden="true" />{d}</li>)}
+                {(free ? DOESNT_FREE : DOESNT).map((d) => <li key={d} className="flex gap-3"><X className="w-4 h-4 text-slate-400 mt-1 shrink-0" aria-hidden="true" />{d}</li>)}
               </ul>
             </div>
           </div>
@@ -462,6 +484,33 @@ export function LandingPage() {
         </section>
 
         {/* Pricing */}
+        {free ? (
+          <section id="plans" className="bg-white border-y border-[#dfe4ec] scroll-mt-20">
+            <div className="max-w-6xl mx-auto px-4 sm:px-6 py-16 sm:py-24 grid lg:grid-cols-[1fr_1.2fr] gap-10 lg:gap-14 items-center">
+              <div>
+                <h2 className={sectionTitle} style={serif}>Free, with every feature</h2>
+                <p className="mt-4 text-[17px] text-slate-600 leading-relaxed">
+                  Teamware is free right now: unlimited employees, no card, no charges.
+                  Nothing is ever charged unless your company owner chooses a paid plan.
+                </p>
+                <Link to="/signup" className="btn-primary !px-6 !py-3 !text-base mt-8">
+                  Create your free account <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                </Link>
+              </div>
+              <article className="rounded-2xl bg-[#0b1a33] text-white p-7 sm:p-9 shadow-[0_30px_60px_-24px_rgba(11,26,51,0.6)]">
+                <div className="flex items-baseline gap-3">
+                  <span className="text-[48px] font-semibold tracking-tight">£0</span>
+                  <span className="text-slate-300">for your whole team</span>
+                </div>
+                <ul className="mt-6 grid sm:grid-cols-2 gap-x-6 gap-y-3 text-[15px] text-slate-200">
+                  {FREE_INCLUDES.map((f) => (
+                    <li key={f} className="flex gap-2.5"><Check className="w-4 h-4 mt-1 shrink-0 text-[#5eead4]" aria-hidden="true" />{f}</li>
+                  ))}
+                </ul>
+              </article>
+            </div>
+          </section>
+        ) : (
         <section id="plans" className="bg-white border-y border-[#dfe4ec] scroll-mt-20">
           <div className="max-w-6xl mx-auto px-4 sm:px-6 py-16 sm:py-24">
             <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-6">
@@ -515,13 +564,14 @@ export function LandingPage() {
             </p>
           </div>
         </section>
+        )}
 
         {/* FAQ */}
         <section id="faq" className="max-w-3xl mx-auto px-4 sm:px-6 py-16 sm:py-24 scroll-mt-20">
           <h2 className={sectionTitle} style={serif}>Questions, answered honestly</h2>
           <p className="mt-4 text-[17px] text-slate-600">Including what Teamware doesn’t do.</p>
           <div className="mt-10 border-t border-[#dfe4ec]">
-            {FAQS.map((f) => (
+            {faqs.map((f) => (
               <details key={f.q} className="group border-b border-[#dfe4ec] py-5">
                 <summary className="flex items-center justify-between gap-4 text-[17px] font-semibold cursor-pointer list-none [&::-webkit-details-marker]:hidden">
                   {f.q}
@@ -547,7 +597,7 @@ export function LandingPage() {
                   {[
                     ['Create your company', 'Bank holidays, GBP and UK dates already set.'],
                     ['Add your team', 'Invite by email or import from a CSV.'],
-                    ['Run it in one place', `Take ${TRIAL_DAYS} days to decide.`],
+                    ['Run it in one place', free ? 'Free, with every feature included.' : `Take ${TRIAL_DAYS} days to decide.`],
                   ].map(([t, d], i) => (
                     <li key={t} className="border-t border-white/20 pt-3">
                       <p className="text-slate-400 text-sm">Step {i + 1}</p>
@@ -559,7 +609,7 @@ export function LandingPage() {
               </div>
               <div className="flex flex-col sm:flex-row md:flex-col gap-3">
                 <Link to="/signup" className={`${lightBtn} !px-6 !py-3 !text-base`}>
-                  Start {TRIAL_DAYS}-day free trial <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                  {ctaLabel} <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </Link>
                 <a href="#demo" className={`${darkGhostBtn} !px-6 !py-3 !text-base`}><Play className="w-4 h-4" aria-hidden="true" /> Watch the demo</a>
               </div>

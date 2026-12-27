@@ -166,7 +166,7 @@ export function createCommunicationRoutes(db: DB, config: AppConfig): Router {
       const attPath = req.file ? getRelativeStoragePath(config.storageDir, req.file.path) : null;
       const attName = req.file ? req.file.originalname : null;
 
-      const ticketId = await withTransaction(db, async () => {
+      const ticketId = await withTransaction(db, async (db) => {
         const r = await db
         .prepare(
             `INSERT INTO support_tickets (company_id, ticket_number, employee_id, category, subject, priority, status, created_at, updated_at)
@@ -242,7 +242,7 @@ export function createCommunicationRoutes(db: DB, config: AppConfig): Router {
       const attPath = req.file ? getRelativeStoragePath(config.storageDir, req.file.path) : null;
       const attName = req.file ? req.file.originalname : null;
 
-      await withTransaction(db, async () => {
+      await withTransaction(db, async (db) => {
         await db.prepare(
           `INSERT INTO support_messages (company_id, ticket_id, sender_user_id, message, is_internal_note, attachment_path, attachment_name, created_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`

@@ -388,7 +388,7 @@ export function createTimesheetRoutes(db: DB, config: AppConfig): Router {
         validCount++;
       }
 
-      await withTransaction(db, async () => {
+      await withTransaction(db, async (db) => {
         await db.prepare(`UPDATE timesheet_imports SET column_mapping_json = ? WHERE id = ? AND company_id = ?`).run(
           JSON.stringify(mapping),
           importId,
@@ -456,7 +456,7 @@ export function createTimesheetRoutes(db: DB, config: AppConfig): Router {
       let errorRows = 0;
       const seenInFile = new Set<string>();
 
-      await withTransaction(db, async () => {
+      await withTransaction(db, async (db) => {
         for (const row of sheet.rows) {
           const codeVal = mapping.employeeCode ? (row[mapping.employeeCode] || '').trim() : '';
           const nameVal = mapping.employeeName ? (row[mapping.employeeName] || '').trim() : '';

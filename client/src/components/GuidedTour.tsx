@@ -61,7 +61,7 @@ function stepsFor(canManage: boolean, isOwnerOrAdmin: boolean, hasEmployee: bool
     steps.push({
       selector: '[data-tour-nav="/billing"]',
       title: 'Company & billing',
-      body: 'Your trial, plan, seats and invoices. Payments are handled securely by Stripe; upgrade, update your card or cancel from here.',
+      body: 'Your company plan and data. Export everything your company has stored in Teamware from here.',
     });
   }
   steps.push(
